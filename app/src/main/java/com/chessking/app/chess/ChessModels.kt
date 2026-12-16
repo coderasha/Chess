@@ -1,0 +1,102 @@
+package com.chessking.app.chess
+
+enum class Color { WHITE, BLACK;
+    fun opposite() = if (this == WHITE) BLACK else WHITE
+}
+
+enum class PieceType(val symbol: Char, val value: Int) {
+    KING('K', 20_000),
+    QUEEN('Q', 900),
+    ROOK('R', 500),
+    BISHOP('B', 330),
+    KNIGHT('N', 320),
+    PAWN('P', 100),
+}
+
+data class Piece(val color: Color, val type: PieceType)
+
+data class Move(
+    val from: Int,
+    val to: Int,
+    val promotion: PieceType? = null,
+) {
+    val coordinateNotation: String
+        get() = "${squareName(from)}${squareName(to)}" +
+            (promotion?.symbol?.lowercaseChar()?.toString() ?: "")
+}
+
+enum class GameEnd {
+    CHECKMATE,
+    STALEMATE,
+    TIMEOUT,
+    RESIGNATION,
+    FIFTY_MOVE_RULE,
+    THREEFOLD_REPETITION,
+    INSUFFICIENT_MATERIAL,
+}
+
+data class GameOutcome(
+    val reason: GameEnd,
+    val winner: Color? = null,
+)
+
+data class GameState(
+    val board: List<Piece?>,
+    val sideToMove: Color = Color.WHITE,
+    val whiteCastleKing: Boolean = true,
+    val whiteCastleQueen: Boolean = true,
+    val blackCastleKing: Boolean = true,
+    val blackCastleQueen: Boolean = true,
+    val enPassantSquare: Int? = null,
+    val halfmoveClock: Int = 0,
+    val fullmoveNumber: Int = 1,
+    val positionHistory: List<String> = emptyList(),
+    val moveHistory: List<Move> = emptyList(),
+) {
+    companion object {
+        fun initial(): GameState {
+            val board = MutableList<Piece?>(64) { null }
+            val backRank = listOf(
+                PieceType.ROOK, PieceType.KNIGHT, PieceType.BISHOP, PieceType.QUEEN,
+                PieceType.KING, PieceType.BISHOP, PieceType.KNIGHT, PieceType.ROOK,
+            )
+            for (file in 0..7) {
+                board[file] = Piece(Color.WHITE, backRank[file])
+                board[8 + file] = Piece(Color.WHITE, PieceType.PAWN)
+                board[48 + file] = Piece(Color.BLACK, PieceType.PAWN)
+                board[56 + file] = Piece(Color.BLACK, backRank[file])
+            }
+            val state = GameState(board = board)
+            return state.copy(positionHistory = listOf(state.positionKey()))
+        }
+    }
+
+    fun positionKey(): String = buildString {
+        board.forEach { piece ->
+            append(
+                when {
+                    piece == null -> '.'
+                    piece.color == Color.WHITE -> piece.type.symbol
+                    else -> piece.type.symbol.lowercaseChar()
+                },
+            )
+        }
+        append(if (sideToMove == Color.WHITE) 'w' else 'b')
+        append(if (whiteCastleKing) 'K' else '-')
+        append(if (whiteCastleQueen) 'Q' else '-')
+        append(if (blackCastleKing) 'k' else '-')
+        append(if (blackCastleQueen) 'q' else '-')
+        append(enPassantSquare ?: -1)
+    }
+}
+
+fun square(file: Int, rank: Int): Int = rank * 8 + file
+fun fileOf(index: Int): Int = index % 8
+fun rankOf(index: Int): Int = index / 8
+fun squareName(index: Int): String =
+    "${('a'.code + fileOf(index)).toChar()}${rankOf(index) + 1}"
+
+fun parseSquare(name: String): Int {
+    require(name.length == 2)
+    return square(name[0] - 'a', name[1] - '1')
+}
