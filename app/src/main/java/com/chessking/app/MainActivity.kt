@@ -58,6 +58,9 @@ class MainActivity : ComponentActivity() {
                     onPromote = gameViewModel::choosePromotion,
                     onDismissPromotion = gameViewModel::dismissPromotion,
                     onResign = gameViewModel::resign,
+                    onUndo = gameViewModel::undoLastMove,
+                    onHint = gameViewModel::requestHint,
+                    onAnalysis = gameViewModel::requestAnalysis,
                     onRequestViewModeChange = gameViewModel::requestViewModeChange,
                     onRespondViewRequest = gameViewModel::respondToViewRequest,
                 )

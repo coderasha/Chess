@@ -1,9 +1,13 @@
 package com.chessking.app.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -44,22 +48,40 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.zIndex
 import android.widget.Toast
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import com.chessking.app.R
@@ -107,10 +129,18 @@ fun ChessKingApp(
     onPromote: (PieceType) -> Unit,
     onDismissPromotion: () -> Unit,
     onResign: () -> Unit,
+    onUndo: () -> Unit,
+    onHint: () -> Unit,
+    onAnalysis: () -> Unit,
     onRequestViewModeChange: (ViewMode) -> Unit,
     onRespondViewRequest: (Boolean) -> Unit,
 ) {
     var skinReturnScreen by remember { mutableStateOf(AppScreen.HOME) }
+    var setupLevel by rememberSaveable { mutableIntStateOf(5) }
+    var setupTimeName by rememberSaveable { mutableStateOf(TimeControl.RAPID_10.name) }
+    var setupPlaysWhite by rememberSaveable { mutableStateOf(true) }
+    val setupTime = runCatching { TimeControl.valueOf(setupTimeName) }.getOrDefault(TimeControl.RAPID_10)
+    val setupSide = if (setupPlaysWhite) PieceColor.WHITE else PieceColor.BLACK
     val navigate: (AppScreen) -> Unit = { destination ->
         if (destination == AppScreen.SKINS) skinReturnScreen = screen
         onNavigate(destination)
@@ -125,7 +155,7 @@ fun ChessKingApp(
             (rootView.context as android.app.Activity).window,
             rootView,
         )
-        if (screen == AppScreen.HOME) {
+        if (screen == AppScreen.HOME || screen == AppScreen.SETUP || screen == AppScreen.GAME) {
             controller.hide(WindowInsetsCompat.Type.systemBars())
         } else {
             controller.show(WindowInsetsCompat.Type.systemBars())
@@ -148,6 +178,12 @@ fun ChessKingApp(
                 mode = setupMode,
                 selectedSkin = selectedSkin,
                 viewMode = visualMode,
+                level = setupLevel,
+                time = setupTime,
+                side = setupSide,
+                onLevel = { setupLevel = it },
+                onTime = { setupTimeName = it.name },
+                onSide = { setupPlaysWhite = it == PieceColor.WHITE },
                 onBack = { navigate(AppScreen.HOME) },
                 onSkins = { navigate(AppScreen.SKINS) },
                 onSelectViewMode = onSelectVisualMode,
@@ -164,6 +200,9 @@ fun ChessKingApp(
                 onPromote = onPromote,
                 onDismissPromotion = onDismissPromotion,
                 onResign = onResign,
+                onUndo = onUndo,
+                onHint = onHint,
+                onAnalysis = onAnalysis,
                 onNewGame = {
                     onLeaveGame()
                     navigate(AppScreen.SETUP)
@@ -289,119 +328,442 @@ private fun SetupScreen(
     mode: GameMode,
     selectedSkin: Int,
     viewMode: ViewMode,
+    level: Int,
+    time: TimeControl,
+    side: PieceColor,
+    onLevel: (Int) -> Unit,
+    onTime: (TimeControl) -> Unit,
+    onSide: (PieceColor) -> Unit,
     onBack: () -> Unit,
     onSkins: () -> Unit,
     onSelectViewMode: (ViewMode) -> Unit,
     onStart: (GameConfig) -> Unit,
 ) {
-    var level by remember { mutableIntStateOf(5) }
-    var time by remember { mutableStateOf(TimeControl.RAPID_10) }
-    var side by remember { mutableStateOf(PieceColor.WHITE) }
+    if (mode != GameMode.COMPUTER) {
+        NativeSetupScreen(
+            mode, selectedSkin, viewMode, level, time, side,
+            onLevel, onTime, onSide, onBack, onSkins, onSelectViewMode, onStart,
+        )
+        return
+    }
+    val config = GameConfig(mode, time, level, side, viewMode)
+    // The surrounding artwork is a fixed composition, but the engine panel is
+    // deliberately live. It must completely replace the Level 5 artwork at every
+    // setting; partial overlays leave a stale digit and a second slider thumb.
+    BoxWithConstraints(Modifier.fillMaxSize().background(Ink)) {
+        Image(
+            painter = painterResource(R.drawable.elegant_chess_match_setup_ui),
+            contentDescription = "Computer match setup",
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.FillBounds,
+        )
 
+        val screenWidth = maxWidth
+        val screenHeight = maxHeight
+        fun place(x: Float, y: Float, width: Float, height: Float): Modifier =
+            Modifier
+                .offset(x = screenWidth * x, y = screenHeight * y)
+                .size(width = screenWidth * width, height = screenHeight * height)
+                .zIndex(2f)
+
+        Box(
+            place(0.03f, 0.045f, 0.14f, 0.055f)
+                .clickable(onClick = onBack)
+                .semantics { role = Role.Button; contentDescription = "Back" },
+        )
+
+        BoxWithConstraints(
+            place(0.075f, 0.181f, 0.48f, 0.065f)
+                .clip(RoundedCornerShape(5.dp))
+                .background(Color(0xFF211C15)),
+        ) levelValue@{
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
+                Text(
+                    "Level $level",
+                    color = Color(0xFFF4F0E6),
+                    fontFamily = FontFamily.Serif,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = (this@levelValue.maxHeight.value * 0.43f).sp,
+                )
+                Text(
+                    levelLabel(level),
+                    color = Color(0xFFE2B15A),
+                    fontSize = (this@levelValue.maxHeight.value * 0.27f).sp,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+        }
+        EngineStrengthSlider(
+            level = level,
+            onLevel = onLevel,
+            paint = true,
+            modifier = place(0.085f, 0.246f, 0.83f, 0.040f),
+        )
+
+        val timeX = floatArrayOf(0.0905f, 0.3012f, 0.5155f, 0.7321f)
+        val timeY = floatArrayOf(0.3920f, 0.4409f)
+        val showTimeChrome = time != TimeControl.RAPID_10
+        TimeControl.entries.forEachIndexed { index, control ->
+            val column = index % 4
+            val row = index / 4
+            val spot = place(timeX[column], timeY[row], 0.186f, 0.0365f)
+            if (showTimeChrome) {
+                ArtworkChoice(control.label, time == control, spot) { onTime(control) }
+            } else {
+                Box(
+                    spot
+                        .clickable { onTime(control) }
+                        .semantics {
+                            role = Role.Button
+                            selected = time == control
+                            contentDescription = control.label
+                        },
+                )
+            }
+        }
+
+        val showSideChrome = side != PieceColor.WHITE
+        listOf(
+            Triple(PieceColor.WHITE, "White", floatArrayOf(0.078f, 0.551f, 0.417f, 0.047f)),
+            Triple(PieceColor.BLACK, "Black", floatArrayOf(0.516f, 0.551f, 0.407f, 0.047f)),
+        ).forEach { (color, label, box) ->
+            val spot = place(box[0], box[1], box[2], box[3])
+            if (showSideChrome) {
+                ArtworkChoice(if (color == PieceColor.WHITE) "♔  White" else "♚  Black", side == color, spot) {
+                    onSide(color)
+                }
+            } else {
+                Box(
+                    spot
+                        .clickable { onSide(color) }
+                        .semantics {
+                            role = Role.Button
+                            selected = side == color
+                            contentDescription = "Play as $label"
+                        },
+                )
+            }
+        }
+
+        if (selectedSkin != 0) {
+            BoxWithConstraints(
+                place(0.075f, 0.658f, 0.62f, 0.078f).background(Color(0xFF14120F)),
+            ) boardValue@{
+                val skin = boardSkins[selectedSkin]
+                Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                    MiniBoard(selectedSkin, this@boardValue.maxHeight * 0.78f)
+                    Spacer(Modifier.width(this@boardValue.maxWidth * 0.04f))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            skin.name,
+                            color = Color(0xFFF4F0E6),
+                            fontFamily = FontFamily.Serif,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = (this@boardValue.maxHeight.value * 0.32f).sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            skin.subtitle,
+                            color = Color(0xFFB7A894),
+                            fontSize = (this@boardValue.maxHeight.value * 0.22f).sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+        Box(
+            place(0.72f, 0.668f, 0.21f, 0.046f)
+                .clickable(onClick = onSkins)
+                .semantics { role = Role.Button; contentDescription = "Change board" },
+        )
+
+        val showViewChrome = viewMode != ViewMode.TWO_D
+        listOf(
+            Triple(ViewMode.TWO_D, "2D", floatArrayOf(0.077f, 0.799f, 0.423f, 0.044f)),
+            Triple(ViewMode.THREE_D, "3D", floatArrayOf(0.516f, 0.799f, 0.406f, 0.044f)),
+        ).forEach { (option, label, box) ->
+            val spot = place(box[0], box[1], box[2], box[3])
+            if (showViewChrome) {
+                ArtworkChoice(label, viewMode == option, spot) { onSelectViewMode(option) }
+            } else {
+                Box(
+                    spot
+                        .clickable { onSelectViewMode(option) }
+                        .semantics {
+                            role = Role.Button
+                            selected = viewMode == option
+                            contentDescription = "$label view"
+                        },
+                )
+            }
+        }
+
+        Box(
+            place(0.06f, 0.884f, 0.88f, 0.060f)
+                .clickable { onStart(config) }
+                .semantics { role = Role.Button; contentDescription = "Start Match" },
+        )
+    }
+}
+
+@Composable
+private fun EngineStrengthSlider(
+    level: Int,
+    onLevel: (Int) -> Unit,
+    paint: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val currentOnLevel by rememberUpdatedState(onLevel)
+    fun levelAt(x: Float, width: Float, height: Float): Int {
+        if (width <= 0f) return level
+        // Hit testing uses the same inset endpoints as the rendered track. This
+        // keeps a finger directly over each of the ten tick marks on that level.
+        val inset = height * 0.42f
+        val fraction = ((x - inset) / (width - inset * 2f)).coerceIn(0f, 1f)
+        return (1 + fraction * 9f).roundToInt().coerceIn(1, 10)
+    }
+    Box(
+        modifier
+            .pointerInput(Unit) {
+                detectTapGestures { offset ->
+                    currentOnLevel(levelAt(offset.x, size.width.toFloat(), size.height.toFloat()))
+                }
+            }
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures { change, _ ->
+                    change.consume()
+                    currentOnLevel(levelAt(change.position.x, size.width.toFloat(), size.height.toFloat()))
+                }
+            }
+            .semantics {
+                role = Role.Button
+                contentDescription = "Engine strength"
+                progressBarRangeInfo = ProgressBarRangeInfo(level.toFloat(), 1f..10f, 8)
+                setProgress { value ->
+                    currentOnLevel(value.roundToInt().coerceIn(1, 10))
+                    true
+                }
+            },
+    ) {
+        if (paint) {
+            Canvas(
+                Modifier
+                    .fillMaxSize()
+                    .align(Alignment.Center),
+            ) {
+                // An opaque base removes the slider baked into the reference
+                // artwork, preventing the duplicate-thumb artefact at Level 5+.
+                drawRoundRect(
+                    color = Color(0xFF211C15),
+                    cornerRadius = CornerRadius(size.height * 0.32f, size.height * 0.32f),
+                )
+                val thumbRadius = size.height * 0.42f
+                val left = thumbRadius
+                val right = size.width - thumbRadius
+                val centerY = size.height / 2f
+                val fraction = (level - 1) / 9f
+                val thumbX = left + (right - left) * fraction
+                val trackHeight = size.height * 0.18f
+                val trackTop = centerY - trackHeight / 2f
+                drawRoundRect(
+                    color = Color(0xFF3A342C),
+                    topLeft = Offset(left, trackTop),
+                    size = Size(right - left, trackHeight),
+                    cornerRadius = CornerRadius(trackHeight / 2f, trackHeight / 2f),
+                )
+                drawRoundRect(
+                    color = Color(0xFFE2AE55),
+                    topLeft = Offset(left, trackTop),
+                    size = Size((thumbX - left).coerceAtLeast(trackHeight), trackHeight),
+                    cornerRadius = CornerRadius(trackHeight / 2f, trackHeight / 2f),
+                )
+                val tickCount = 10
+                for (tick in 0 until tickCount) {
+                    val tickX = left + (right - left) * (tick / (tickCount - 1f))
+                    drawCircle(
+                        color = if (tickX <= thumbX) Color(0xFF8A6428) else Color(0xFF6A6258),
+                        radius = trackHeight * 0.28f,
+                        center = Offset(tickX, centerY),
+                    )
+                }
+                drawCircle(color = Color(0x66F6D48A), radius = thumbRadius * 1.25f, center = Offset(thumbX, centerY))
+                drawCircle(color = Color(0xFFFFE7B0), radius = thumbRadius, center = Offset(thumbX, centerY))
+                drawCircle(color = Color(0xFFE0A84A), radius = thumbRadius * 0.62f, center = Offset(thumbX, centerY))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArtworkChoice(
+    text: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(percent = 50)
+    BoxWithConstraints(
+        modifier
+            .clip(shape)
+            .border(1.dp, if (selected) Color(0xFFFFE3A3) else Color(0xFF4A4034), shape)
+            .background(
+                if (selected) {
+                    Brush.horizontalGradient(listOf(Color(0xFFF8E0A0), Color(0xFFE2AE52), Color(0xFFB8862F)))
+                } else {
+                    Brush.horizontalGradient(listOf(Color(0xFF322C26), Color(0xFF1A1714)))
+                },
+            )
+            .clickable(onClick = onClick)
+            .semantics {
+                role = Role.Button
+                this.selected = selected
+                contentDescription = text
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text,
+            color = if (selected) Color(0xFF24180C) else Color(0xFFF3EBDD),
+            fontWeight = FontWeight.Bold,
+            fontSize = (maxHeight.value * 0.40f).coerceAtLeast(11f).sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** Native fallback retained for future theme variants; the approved route is above. */
+@Composable
+private fun NativeSetupScreen(
+    mode: GameMode,
+    selectedSkin: Int,
+    viewMode: ViewMode,
+    level: Int,
+    time: TimeControl,
+    side: PieceColor,
+    onLevel: (Int) -> Unit,
+    onTime: (TimeControl) -> Unit,
+    onSide: (PieceColor) -> Unit,
+    onBack: () -> Unit,
+    onSkins: () -> Unit,
+    onSelectViewMode: (ViewMode) -> Unit,
+    onStart: (GameConfig) -> Unit,
+) {
     LazyColumn(
-        modifier = Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Brush.verticalGradient(listOf(Color(0xFF071015), Color(0xFF0A0D0F), Color(0xFF17110C))))
+            .statusBarsPadding()
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(26.dp),
     ) {
         item {
-            ScreenHeader(
-                title = if (mode == GameMode.COMPUTER) "Computer Match" else "Two Players",
-                subtitle = "TAILOR YOUR GAME",
-                onBack = onBack,
-            )
-        }
-        if (mode == GameMode.COMPUTER) {
-            item {
-                SectionCard("ENGINE STRENGTH") {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Column {
-                            Text("Level $level", style = MaterialTheme.typography.headlineMedium, color = Ivory)
-                            Text(levelLabel(level), color = Gold)
-                        }
-                        Text("♚", color = Gold, fontSize = 38.sp)
-                    }
-                    Slider(
-                        value = level.toFloat(),
-                        onValueChange = { level = it.toInt().coerceIn(1, 10) },
-                        valueRange = 1f..10f,
-                        steps = 8,
-                    )
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("1  NOVICE", color = Muted, fontSize = 10.sp)
-                        Text("KING  10", color = Muted, fontSize = 10.sp)
-                    }
-                }
-            }
-        }
-        item {
-            SectionCard("TIME CONTROL") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TimeControl.entries.chunked(4).forEach { rowItems ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            rowItems.forEach { option ->
-                                SelectPill(option.label, time == option, Modifier.weight(1f)) { time = option }
-                            }
-                            repeat(4 - rowItems.size) { Spacer(Modifier.weight(1f)) }
-                        }
-                    }
-                }
-            }
-        }
-        if (mode == GameMode.COMPUTER) {
-            item {
-                SectionCard("PLAY AS") {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        SelectPill("♔  White", side == PieceColor.WHITE, Modifier.weight(1f)) {
-                            side = PieceColor.WHITE
-                        }
-                        SelectPill("♚  Black", side == PieceColor.BLACK, Modifier.weight(1f)) {
-                            side = PieceColor.BLACK
-                        }
-                    }
-                }
-            }
-        }
-        item {
-            SectionCard("BOARD") {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    MiniBoard(selectedSkin)
-                    Spacer(Modifier.width(14.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(boardSkins[selectedSkin].name, color = Ivory, fontWeight = FontWeight.Bold)
-                        Text(boardSkins[selectedSkin].subtitle, color = Muted)
-                    }
-                    TextButton(onClick = onSkins) { Text("CHANGE") }
-                }
-            }
-        }
-        item {
-            SectionCard("VIEW MODE") {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ViewMode.entries.forEach { option ->
-                        SelectPill(option.shortLabel, viewMode == option, Modifier.weight(1f)) {
-                            onSelectViewMode(option)
-                        }
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    if (mode == GameMode.ONLINE) "Shared match setting for multiplayer sessions" else "Player preference for local and AI matches",
-                    color = Muted,
-                    fontSize = 12.sp,
+            Box(Modifier.fillMaxWidth().height(174.dp)) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(Brush.radialGradient(listOf(Gold.copy(alpha = 0.27f), Color.Transparent))),
                 )
+                Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier
+                            .size(58.dp)
+                            .clip(CircleShape)
+                            .background(Color(0x401A1712))
+                            .clickable(onClick = onBack),
+                        contentAlignment = Alignment.Center,
+                    ) { Text("‹", color = GoldLight, fontSize = 52.sp, fontWeight = FontWeight.Light) }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("TAILOR YOUR GAME", color = GoldLight, fontSize = 14.sp, letterSpacing = 3.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(7.dp))
+                        Text(if (mode == GameMode.COMPUTER) "Computer Match" else "Two Players", style = MaterialTheme.typography.headlineLarge, color = Ivory)
+                    }
+                    Text("♞", color = GoldLight, fontSize = 66.sp)
+                }
+            }
+        }
+        if (mode == GameMode.COMPUTER) item {
+            MatchSection("▣", "ENGINE STRENGTH") {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column {
+                        Text("Level $level", style = MaterialTheme.typography.headlineMedium, color = Ivory)
+                        Text(levelLabel(level), color = GoldLight, fontSize = 18.sp)
+                    }
+                    Text("♛", color = GoldLight, fontSize = 48.sp)
+                }
+                Spacer(Modifier.height(18.dp))
+                Slider(
+                    value = level.toFloat(),
+                    onValueChange = { onLevel(it.roundToInt().coerceIn(1, 10)) },
+                    valueRange = 1f..10f,
+                    steps = 8,
+                    colors = SliderDefaults.colors(
+                        thumbColor = GoldLight,
+                        activeTrackColor = Gold,
+                        inactiveTrackColor = Color(0xFF665C50),
+                    ),
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Level 1\nNovice", color = Muted, fontSize = 13.sp)
+                    Text("Level 10\nGrandmaster", color = Muted, fontSize = 13.sp, textAlign = TextAlign.End)
+                }
+            }
+        }
+        item {
+            MatchSection("◷", "TIME CONTROL") {
+                TimeControl.entries.chunked(4).forEach { row ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        row.forEach { option -> SelectPill(option.label, time == option, Modifier.weight(1f), 68.dp) { onTime(option) } }
+                    }
+                    Spacer(Modifier.height(18.dp))
+                }
+            }
+        }
+        if (mode == GameMode.COMPUTER) item {
+            MatchSection("♔", "PLAY AS") {
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    SelectPill("♔  White", side == PieceColor.WHITE, Modifier.weight(1f), 76.dp) { onSide(PieceColor.WHITE) }
+                    SelectPill("♚  Black", side == PieceColor.BLACK, Modifier.weight(1f), 76.dp) { onSide(PieceColor.BLACK) }
+                }
+            }
+        }
+        item {
+            MatchSection("▦", "BOARD") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    MiniBoard(selectedSkin, 104.dp)
+                    Spacer(Modifier.width(30.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(boardSkins[selectedSkin].name, style = MaterialTheme.typography.headlineSmall, color = Ivory)
+                        Text(boardSkins[selectedSkin].subtitle, color = Muted, fontSize = 18.sp)
+                    }
+                    OutlinedButton(
+                        onClick = onSkins,
+                        border = BorderStroke(1.dp, GoldLight.copy(alpha = 0.6f)),
+                        shape = RoundedCornerShape(28.dp),
+                    ) { Text("Change  ›", color = Ivory, fontSize = 16.sp) }
+                }
+            }
+        }
+        item {
+            MatchSection("◉", "VIEW MODE") {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    SelectPill("▦  2D", viewMode == ViewMode.TWO_D, Modifier.weight(1f), 76.dp) { onSelectViewMode(ViewMode.TWO_D) }
+                    SelectPill("◇  3D", viewMode == ViewMode.THREE_D, Modifier.weight(1f), 76.dp) { onSelectViewMode(ViewMode.THREE_D) }
+                }
             }
         }
         item {
             Button(
-                onClick = {
-                    onStart(GameConfig(mode, time, level, side, viewMode))
-                },
-                modifier = Modifier.fillMaxWidth().height(58.dp),
-                shape = RoundedCornerShape(18.dp),
+                onClick = { onStart(GameConfig(mode, time, level, side, viewMode)) },
+                modifier = Modifier.fillMaxWidth().height(76.dp), shape = RoundedCornerShape(38.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Ink),
-            ) {
-                Text("BEGIN MATCH  ♚", fontWeight = FontWeight.Black, letterSpacing = 1.sp)
-            }
-            Spacer(Modifier.height(24.dp))
+                border = BorderStroke(1.dp, GoldLight),
+            ) { Text("▶  Start Match", fontSize = 24.sp, fontWeight = FontWeight.Black) }
+            Spacer(Modifier.height(40.dp))
         }
     }
 }
@@ -415,6 +777,9 @@ private fun GameScreen(
     onPromote: (PieceType) -> Unit,
     onDismissPromotion: () -> Unit,
     onResign: () -> Unit,
+    onUndo: () -> Unit,
+    onHint: () -> Unit,
+    onAnalysis: () -> Unit,
     onNewGame: () -> Unit,
     onRequestViewModeChange: (ViewMode) -> Unit,
     onRespondViewRequest: (Boolean) -> Unit,
@@ -422,6 +787,21 @@ private fun GameScreen(
     onToggleMute: (() -> Unit)? = null,
     onToggleOpponentMute: (() -> Unit)? = null,
 ) {
+    RoyalGameScreen(
+        state = state,
+        skinIndex = skinIndex,
+        onBack = onBack,
+        onSquareTap = onSquareTap,
+        onPromote = onPromote,
+        onDismissPromotion = onDismissPromotion,
+        onResign = onResign,
+        onNewGame = onNewGame,
+        onUndo = onUndo,
+        onHint = onHint,
+        onAnalysis = onAnalysis,
+        onRequestViewModeChange = onRequestViewModeChange,
+    )
+    return
     val playerIsBlack = state.config.mode != GameMode.LOCAL &&
         state.config.playerColor == PieceColor.BLACK
     val topColor = if (playerIsBlack) PieceColor.WHITE else PieceColor.BLACK
@@ -598,64 +978,165 @@ private fun GameScreen(
 }
 
 @Composable
-private fun ReferenceGameScreen(
+private fun RoyalGameScreen(
     state: GameUiState,
+    skinIndex: Int,
     onBack: () -> Unit,
     onSquareTap: (Int) -> Unit,
+    onPromote: (PieceType) -> Unit,
+    onDismissPromotion: () -> Unit,
     onResign: () -> Unit,
     onNewGame: () -> Unit,
+    onUndo: () -> Unit,
+    onHint: () -> Unit,
+    onAnalysis: () -> Unit,
     onRequestViewModeChange: (ViewMode) -> Unit,
 ) {
     val playerIsBlack = state.config.mode != GameMode.LOCAL &&
         state.config.playerColor == PieceColor.BLACK
-    BoxWithConstraints(Modifier.fillMaxSize().background(Ink)) {
-        Image(
-            painter = painterResource(R.drawable.luxurious_chess_level_5_interface),
-            contentDescription = "Chess match in progress",
-            modifier = Modifier.fillMaxSize(),
-            contentScale = ContentScale.FillBounds,
-        )
+    val topColor = if (playerIsBlack) PieceColor.WHITE else PieceColor.BLACK
+    val bottomColor = topColor.opposite()
+    val skin = boardSkins[skinIndex]
+    val status = when {
+        state.outcome != null -> outcomeText(state.outcome)
+        state.coachMessage != null -> state.coachMessage
+        state.isAiThinking -> "Chess King is calculating…"
+        ChessRules.isInCheck(state.game, state.game.sideToMove) -> "Check"
+        else -> "${if (state.game.sideToMove == PieceColor.WHITE) "White" else "Black"} to move"
+    }
 
-        // Header, view selector, and game-management controls.
-        Box(
-            Modifier.offset(x = maxWidth * 0.03f, y = maxHeight * 0.035f)
-                .size(maxWidth * 0.18f, maxHeight * 0.06f)
-                .clickable(onClick = onBack),
-        )
-        Row(
-            Modifier.offset(x = maxWidth * 0.08f, y = maxHeight * 0.20f)
-                .size(maxWidth * 0.84f, maxHeight * 0.05f),
+    Box(
+        Modifier.fillMaxSize().background(
+            Brush.verticalGradient(listOf(Color(0xFF070807), Color(0xFF17130D), Color(0xFF090A09))),
+        ),
+    ) {
+        // Low-contrast amber pools echo the reference's warm, premium lighting.
+        Box(Modifier.fillMaxSize().background(
+            Brush.radialGradient(
+                colors = listOf(Color(0x4DC8872D), Color.Transparent),
+                center = Offset(Float.POSITIVE_INFINITY, 0f), radius = 720f,
+            ),
+        ))
+        Column(
+            Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Box(Modifier.weight(1f).fillMaxSize().clickable { onRequestViewModeChange(ViewMode.TWO_D) })
-            Box(Modifier.weight(1f).fillMaxSize().clickable { onRequestViewModeChange(ViewMode.THREE_D) })
-        }
-
-        // Board hit grid mirrors the reference board (files a–h, ranks 8–1).
-        val boardSize = maxWidth * 0.86f
-        val cell = boardSize / 8
-        Box(
-            Modifier.offset(x = maxWidth * 0.09f, y = maxHeight * 0.275f).size(boardSize),
-        ) {
-            for (displayRow in 0..7) {
-                for (displayFile in 0..7) {
-                    val file = if (playerIsBlack) 7 - displayFile else displayFile
-                    val rank = if (playerIsBlack) displayRow else 7 - displayRow
-                    val square = rank * 8 + file
-                    Box(
-                        Modifier.offset(x = cell * displayFile, y = cell * displayRow)
-                            .size(cell)
-                            .clickable { onSquareTap(square) },
+            Row(
+                Modifier.fillMaxWidth().height(34.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("‹  Exit", Modifier.clickable(onClick = onBack).padding(5.dp), color = GoldLight, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.weight(1f))
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(if (state.config.mode == GameMode.COMPUTER) "Level ${state.config.aiLevel}" else "Chess King", color = GoldLight, fontFamily = FontFamily.Serif, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text(state.config.timeControl.label, color = Muted, fontSize = 8.sp)
+                }
+                Spacer(Modifier.weight(1f))
+                Text("♛", color = Gold.copy(alpha = 0.65f), fontSize = 22.sp, modifier = Modifier.padding(end = 5.dp))
+            }
+            RoyalPlayerBar(
+                name = playerName(state, topColor), color = topColor,
+                time = formatClock(if (topColor == PieceColor.WHITE) state.whiteTimeMs else state.blackTimeMs),
+                active = state.game.sideToMove == topColor && state.outcome == null,
+                subtitle = if (state.isAiThinking && topColor != state.config.playerColor) "Thinking" else if (topColor == PieceColor.WHITE) "White" else "Black",
+            )
+            Spacer(Modifier.height(7.dp))
+            RoyalViewSelector(state.viewMode, onRequestViewModeChange)
+            Spacer(Modifier.height(9.dp))
+            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f, fill = false), contentAlignment = Alignment.TopCenter) {
+                val boardSide = minOf(maxWidth, maxHeight)
+                Box(
+                    Modifier.size(boardSide)
+                        .border(2.dp, Gold.copy(alpha = 0.75f), RoundedCornerShape(7.dp))
+                        .padding(2.dp),
+                ) {
+                    ChessBoard(
+                        game = state.game, skin = skin, selectedSquare = state.selectedSquare,
+                        legalTargets = state.legalTargets, flipped = playerIsBlack,
+                        onSquareTap = onSquareTap, modifier = Modifier.fillMaxSize(),
+                        use3D = state.viewMode == ViewMode.THREE_D,
                     )
                 }
             }
+            Spacer(Modifier.height(8.dp))
+            RoyalPlayerBar(
+                name = playerName(state, bottomColor), color = bottomColor,
+                time = formatClock(if (bottomColor == PieceColor.WHITE) state.whiteTimeMs else state.blackTimeMs),
+                active = state.game.sideToMove == bottomColor && state.outcome == null,
+                subtitle = if (bottomColor == state.config.playerColor) "White · Your move" else if (bottomColor == PieceColor.WHITE) "White" else "Black",
+            )
+            Text(status, modifier = Modifier.height(24.dp).padding(top = 5.dp), color = if (state.outcome != null) GoldLight else Muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+            Row(Modifier.fillMaxWidth().height(39.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                RoyalAction("⚑  Resign", false, Modifier.weight(1f), enabled = state.outcome == null, onClick = onResign)
+                RoyalAction("▶  New Game", true, Modifier.weight(1f), onClick = onNewGame)
+            }
+            Spacer(Modifier.height(5.dp))
+            Row(Modifier.fillMaxWidth().height(43.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                RoyalTool("↶", "Undo", onUndo, state.config.mode != GameMode.ONLINE && state.game.moveHistory.isNotEmpty())
+                Box(Modifier.width(1.dp).height(27.dp).background(Gold.copy(alpha = 0.18f)))
+                RoyalTool("♧", "Hint", onHint, state.outcome == null)
+                Box(Modifier.width(1.dp).height(27.dp).background(Gold.copy(alpha = 0.18f)))
+                RoyalTool("▥", "Analysis", onAnalysis, state.outcome == null)
+            }
         }
-        Row(
-            Modifier.offset(x = maxWidth * 0.05f, y = maxHeight * 0.805f)
-                .size(maxWidth * 0.90f, maxHeight * 0.055f),
-        ) {
-            Box(Modifier.weight(1f).fillMaxSize().clickable(onClick = onResign))
-            Box(Modifier.weight(1f).fillMaxSize().clickable(onClick = onNewGame))
+    }
+    if (state.pendingPromotion.isNotEmpty()) {
+        AlertDialog(
+            onDismissRequest = onDismissPromotion, containerColor = Color(0xFF1C1913),
+            title = { Text("Choose promotion", color = Ivory) },
+            text = { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                listOf(PieceType.QUEEN, PieceType.ROOK, PieceType.BISHOP, PieceType.KNIGHT).forEach { type ->
+                    Text(when (type) { PieceType.QUEEN -> "♛"; PieceType.ROOK -> "♜"; PieceType.BISHOP -> "♝"; else -> "♞" }, Modifier.clickable { onPromote(type) }.padding(8.dp), color = GoldLight, fontSize = 36.sp)
+                }
+            } }, confirmButton = {}, dismissButton = { TextButton(onClick = onDismissPromotion) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+private fun RoyalPlayerBar(name: String, color: PieceColor, time: String, active: Boolean, subtitle: String) {
+    Row(Modifier.fillMaxWidth().height(45.dp).padding(horizontal = 1.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(30.dp).border(1.dp, Gold.copy(alpha = .55f), CircleShape).background(Color(0xFF231B10), CircleShape), contentAlignment = Alignment.Center) {
+            Text(if (color == PieceColor.WHITE) "♔" else "♚", color = GoldLight, fontSize = 20.sp)
         }
+        Spacer(Modifier.width(7.dp))
+        Column(Modifier.weight(1f)) {
+            Text(name, color = Ivory, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Text(subtitle, color = if (active) Success else Muted, fontSize = 8.sp)
+        }
+        Box(Modifier.border(1.dp, Gold.copy(alpha = .55f), RoundedCornerShape(18.dp)).padding(horizontal = 12.dp, vertical = 6.dp)) {
+            Text("◷  $time", color = Ivory, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun RoyalViewSelector(selected: ViewMode, onSelect: (ViewMode) -> Unit) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(7.dp)).border(1.dp, Gold.copy(alpha = .38f), RoundedCornerShape(7.dp)).background(Color(0xB814120E)).padding(6.dp)) {
+        Text("▣  DISPLAY MODE", color = GoldLight, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(4.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            ViewMode.entries.forEach { mode ->
+                Box(Modifier.weight(1f).height(27.dp).clip(RoundedCornerShape(5.dp)).background(if (selected == mode) Brush.horizontalGradient(listOf(GoldLight, Gold)) else Brush.horizontalGradient(listOf(Color(0xFF29251D), Color(0xFF171613)))).clickable { onSelect(mode) }, contentAlignment = Alignment.Center) {
+                    Text(if (mode == ViewMode.TWO_D) "▦  2D View" else "♜  3D View", color = if (selected == mode) Ink else Ivory, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RoyalAction(text: String, filled: Boolean, modifier: Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+    Box(modifier.clip(RoundedCornerShape(22.dp)).border(1.dp, if (filled) GoldLight else Gold.copy(alpha = .6f), RoundedCornerShape(22.dp)).background(if (filled) Brush.horizontalGradient(listOf(GoldLight, Gold, Color(0xFFC18128))) else Brush.horizontalGradient(listOf(Color(0xFF1A1712), Color(0xFF231B10)))).clickable(enabled = enabled, onClick = onClick), contentAlignment = Alignment.Center) {
+        Text(text, color = if (filled) Ink else GoldLight, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun RoyalTool(icon: String, label: String, onClick: () -> Unit, enabled: Boolean) {
+    Column(Modifier.width(62.dp).clip(RoundedCornerShape(7.dp)).clickable(enabled = enabled, onClick = onClick).padding(vertical = 2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(icon, color = if (enabled) GoldLight else Muted.copy(alpha = .45f), fontSize = 16.sp)
+        Text(label, color = if (enabled) Ivory else Muted.copy(alpha = .45f), fontSize = 7.sp)
     }
 }
 
@@ -886,18 +1367,52 @@ private fun SectionCard(
     }
 }
 
+/** The bordered, warm-black panels used by the match setup reference. */
+@Composable
+private fun MatchSection(
+    icon: String,
+    title: String,
+    content: @Composable () -> Unit,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = Color(0xE6111110)),
+        shape = RoundedCornerShape(34.dp),
+        border = BorderStroke(1.dp, Color(0xFF70583A)),
+    ) {
+        Column(
+            Modifier
+                .background(Brush.radialGradient(listOf(Color(0x282F251B), Color.Transparent)))
+                .padding(horizontal = 24.dp, vertical = 20.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(icon, color = GoldLight, fontSize = 24.sp)
+                Spacer(Modifier.width(14.dp))
+                Text(title, color = GoldLight, fontSize = 15.sp, letterSpacing = 2.3.sp, fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.height(16.dp))
+            content()
+        }
+    }
+}
+
 @Composable
 private fun SelectPill(
     text: String,
     selected: Boolean,
     modifier: Modifier = Modifier,
+    minHeight: Dp = 44.dp,
     onClick: () -> Unit,
 ) {
     Box(
         modifier
-            .height(44.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) Gold else Color.White.copy(alpha = 0.05f))
+            .height(minHeight)
+            .clip(RoundedCornerShape(20.dp))
+            .background(
+                if (selected) Brush.horizontalGradient(listOf(GoldLight, Gold, Color(0xFFB77A20)))
+                else Brush.horizontalGradient(listOf(Color(0xFF28231E), Color(0xFF1D1B18))),
+            )
+            .then(if (selected) Modifier else Modifier)
             .clickable(onClick = onClick)
             .padding(horizontal = 4.dp),
         contentAlignment = Alignment.Center,
@@ -906,7 +1421,7 @@ private fun SelectPill(
             text,
             color = if (selected) Ink else Ivory,
             fontWeight = FontWeight.Bold,
-            fontSize = 12.sp,
+            fontSize = if (minHeight >= 68.dp) 16.sp else 12.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -914,9 +1429,9 @@ private fun SelectPill(
 }
 
 @Composable
-private fun MiniBoard(index: Int) {
+private fun MiniBoard(index: Int, side: Dp = 54.dp) {
     val skin = boardSkins[index]
-    Column(Modifier.size(54.dp).clip(RoundedCornerShape(8.dp))) {
+    Column(Modifier.size(side).clip(RoundedCornerShape(12.dp))) {
         repeat(4) { row ->
             Row(Modifier.weight(1f)) {
                 repeat(4) { col ->

@@ -10,6 +10,7 @@ import com.chessking.app.chess.GameOutcome
 import com.chessking.app.chess.GameState
 import com.chessking.app.chess.Move
 import com.chessking.app.chess.PieceType
+import com.chessking.app.chess.squareName
 import com.chessking.app.data.GameConfig
 import com.chessking.app.data.GameMode
 import com.chessking.app.data.TimeControl
@@ -44,6 +45,7 @@ data class GameUiState(
     val isAudioEnabled: Boolean = false,
     val isAudioMuted: Boolean = false,
     val isOpponentMuted: Boolean = false,
+    val coachMessage: String? = null,
 )
 
 class GameViewModel : ViewModel() {
@@ -51,11 +53,13 @@ class GameViewModel : ViewModel() {
     val uiState: StateFlow<GameUiState> = _uiState.asStateFlow()
     private var clockJob: Job? = null
     private var aiJob: Job? = null
+    private val previousPositions = mutableListOf<GameState>()
     private val onlineClient = OnlineClient()
 
     fun startGame(config: GameConfig) {
         onlineClient.disconnect()
         aiJob?.cancel()
+        previousPositions.clear()
         val game = GameState.initial()
         _uiState.value = GameUiState(
             game = game,
@@ -71,6 +75,7 @@ class GameViewModel : ViewModel() {
     fun startOnlineGame(serverUrl: String, timeControl: TimeControl, viewMode: ViewMode) {
         aiJob?.cancel()
         clockJob?.cancel()
+        previousPositions.clear()
         val duration = timeControl.millis ?: 600_000L
         _uiState.value = GameUiState(
             game = GameState.initial(),
@@ -146,6 +151,51 @@ class GameViewModel : ViewModel() {
         }
     }
 
+    fun undoLastMove() {
+        val ui = _uiState.value
+        if (ui.config.mode == GameMode.ONLINE || previousPositions.isEmpty() || ui.pendingPromotion.isNotEmpty()) return
+        aiJob?.cancel()
+        // In a computer game, return to the player's decision point when possible.
+        val plies = if (ui.config.mode == GameMode.COMPUTER &&
+            ui.game.sideToMove == ui.config.playerColor && previousPositions.size >= 2) 2 else 1
+        var restored = ui.game
+        repeat(plies) { restored = previousPositions.removeLast() }
+        _uiState.update { it.copy(
+            game = restored,
+            outcome = null,
+            selectedSquare = null,
+            legalTargets = emptySet(),
+            coachMessage = "Move undone",
+        ) }
+    }
+
+    fun requestHint() {
+        val snapshot = _uiState.value
+        if (snapshot.outcome != null || snapshot.isAiThinking || snapshot.pendingPromotion.isNotEmpty()) return
+        viewModelScope.launch {
+            val move = ChessAi.chooseMove(snapshot.game, maxOf(5, snapshot.config.aiLevel))
+            _uiState.update { current ->
+                if (current.game == snapshot.game) current.copy(
+                    coachMessage = move?.let { "Hint: consider ${squareName(it.from)} → ${squareName(it.to)}" } ?: "No legal move available",
+                ) else current
+            }
+        }
+    }
+
+    fun requestAnalysis() {
+        val ui = _uiState.value
+        val legal = ChessRules.legalMoves(ui.game).size
+        val material = ui.game.board.filterNotNull().sumOf { piece ->
+            (if (piece.color == Color.WHITE) 1 else -1) * piece.type.value
+        }
+        val verdict = when {
+            material > 100 -> "White is ahead"
+            material < -100 -> "Black is ahead"
+            else -> "Material is level"
+        }
+        _uiState.update { it.copy(coachMessage = "$verdict · $legal legal moves") }
+    }
+
     fun leaveGame() {
         val ui = _uiState.value
         if (ui.config.mode == GameMode.ONLINE && ui.onlineReady && ui.outcome == null) {
@@ -158,6 +208,7 @@ class GameViewModel : ViewModel() {
 
     private fun makeMove(move: Move, sendOnline: Boolean = true) {
         val current = _uiState.value
+        if (current.config.mode != GameMode.ONLINE) previousPositions += current.game
         val next = ChessRules.applyMove(current.game, move)
         _uiState.update {
             it.copy(
@@ -166,6 +217,7 @@ class GameViewModel : ViewModel() {
                 legalTargets = emptySet(),
                 pendingPromotion = emptyList(),
                 outcome = ChessRules.outcome(next),
+                coachMessage = null,
             )
         }
         if (sendOnline && current.config.mode == GameMode.ONLINE) onlineClient.sendMove(move)
