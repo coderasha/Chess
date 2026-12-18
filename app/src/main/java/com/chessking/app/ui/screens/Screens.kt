@@ -11,6 +11,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -239,20 +240,19 @@ private fun HomeScreen(
     onChooseMode: (GameMode) -> Unit,
     onNavigate: (AppScreen) -> Unit,
 ) {
-    // The supplied reference is the source artwork for this screen.  Keeping it as
-    // one full-bleed composition preserves every photographic, typographic, and
-    // ornamental detail at every density while the transparent hit areas retain
-    // the Home screen's working navigation.
-    Box(Modifier.fillMaxSize().background(Ink)) {
+    // The supplied art was composed at 840 × 1871.  Preserve that ratio instead
+    // of stretching it on common 16:9 devices; touch regions use this same frame.
+    BoxWithConstraints(Modifier.fillMaxSize().background(Ink)) {
+        val artworkWidth = minOf(maxWidth, maxHeight * (840f / 1871f))
         Image(
             painter = painterResource(R.drawable.master_the_royal_game),
             contentDescription = "Chess King home",
-            modifier = Modifier.fillMaxSize(),
-            contentScale = ContentScale.FillBounds,
+            modifier = Modifier.width(artworkWidth).fillMaxSize().align(Alignment.Center),
+            contentScale = ContentScale.FillHeight,
         )
 
         // Match cards: Solo, Multiplayer, and Local.
-        Column(Modifier.fillMaxSize()) {
+        Column(Modifier.width(artworkWidth).fillMaxSize().align(Alignment.Center)) {
             Spacer(Modifier.weight(0.398f))
             Box(Modifier.fillMaxWidth().weight(0.103f).clickable { onChooseMode(GameMode.COMPUTER) })
             Spacer(Modifier.weight(0.015f))
@@ -266,7 +266,7 @@ private fun HomeScreen(
         Row(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .fillMaxWidth()
+                .width(artworkWidth)
                 .height(230.dp),
         ) {
             Box(Modifier.weight(1f).fillMaxSize())
@@ -351,18 +351,20 @@ private fun SetupScreen(
     // deliberately live. It must completely replace the Level 5 artwork at every
     // setting; partial overlays leave a stale digit and a second slider thumb.
     BoxWithConstraints(Modifier.fillMaxSize().background(Ink)) {
+        val artworkWidth = minOf(maxWidth, maxHeight * (840f / 1871f))
+        val artworkLeft = (maxWidth - artworkWidth) / 2
         Image(
             painter = painterResource(R.drawable.elegant_chess_match_setup_ui),
             contentDescription = "Computer match setup",
-            modifier = Modifier.fillMaxSize(),
-            contentScale = ContentScale.FillBounds,
+            modifier = Modifier.width(artworkWidth).fillMaxSize().align(Alignment.Center),
+            contentScale = ContentScale.FillHeight,
         )
 
-        val screenWidth = maxWidth
+        val screenWidth = artworkWidth
         val screenHeight = maxHeight
         fun place(x: Float, y: Float, width: Float, height: Float): Modifier =
             Modifier
-                .offset(x = screenWidth * x, y = screenHeight * y)
+                .offset(x = artworkLeft + screenWidth * x, y = screenHeight * y)
                 .size(width = screenWidth * width, height = screenHeight * height)
                 .zIndex(2f)
 
@@ -1043,18 +1045,16 @@ private fun RoyalGameScreen(
             Spacer(Modifier.height(7.dp))
             RoyalViewSelector(state.viewMode, onRequestViewModeChange)
             Spacer(Modifier.height(9.dp))
-            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f, fill = false), contentAlignment = Alignment.TopCenter) {
-                val boardSide = minOf(maxWidth, maxHeight)
+            Box(Modifier.fillMaxWidth().aspectRatio(1f), contentAlignment = Alignment.TopCenter) {
                 Box(
-                    Modifier.size(boardSide)
+                    Modifier.fillMaxSize()
                         .border(2.dp, Gold.copy(alpha = 0.75f), RoundedCornerShape(7.dp))
                         .padding(2.dp),
                 ) {
-                    ChessBoard(
+                    GameBoardRenderers.resolve(state.viewMode).Render(
                         game = state.game, skin = skin, selectedSquare = state.selectedSquare,
                         legalTargets = state.legalTargets, flipped = playerIsBlack,
                         onSquareTap = onSquareTap, modifier = Modifier.fillMaxSize(),
-                        use3D = state.viewMode == ViewMode.THREE_D,
                     )
                 }
             }
