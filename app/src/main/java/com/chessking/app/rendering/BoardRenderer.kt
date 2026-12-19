@@ -1,33 +1,38 @@
 package com.chessking.app.rendering
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.chessking.app.chess.GameState
 import com.chessking.app.chess.Piece
 import com.chessking.app.chess.PieceType
 import com.chessking.app.chess.Color as PieceColor
+import com.chessking.app.R
 import com.chessking.app.data.BoardSkin
 import com.chessking.app.data.ViewMode
 import com.chessking.app.ui.components.ChessBoard
@@ -159,15 +164,61 @@ private fun PerspectiveChessBoard(
                         point(leftBottom + (rightBottom - leftBottom) * fractionRight, .06f + .84f * bottomT),
                     )
                     val light = (file + rank) % 2 == 1
-                    val color = when {
-                        index == selectedSquare -> Color(0xFFFFB52F)
-                        index in legalTargets -> Color(0xFF668D2A)
-                        light -> Color(0xFFD39B5D)
-                        else -> Color(0xFF512713)
-                    }
-                    drawPath(path, color)
+                    drawPath(path, if (light) Color(0xFFD39B5D) else Color(0xFF512713))
                     drawPath(path, Color(0x33211208), style = Stroke(width = 0.7.dp.toPx()))
+                    val centerX = size.width * (
+                        (leftTop + (rightTop - leftTop) * (fractionLeft + fractionRight) / 2f) +
+                            (leftBottom + (rightBottom - leftBottom) * (fractionLeft + fractionRight) / 2f)
+                        ) / 2f
+                    val centerY = size.height * (.06f + .84f * (topT + bottomT) / 2f)
+                    val squareWidth = size.width * (rightBottom - leftBottom) / 8f
+                    if (index == selectedSquare) {
+                        // The reference keeps the wood visible beneath a soft amber selection halo.
+                        drawPath(path, Color(0x44FFB21F))
+                        drawPath(path, Color(0xFFFFC34E), style = Stroke(width = 2.1.dp.toPx()))
+                    } else if (index in legalTargets) {
+                        // A recessed lime target tile and luminous centre dot, matching the 3D reference.
+                        drawPath(path, Color(0x70507A1E))
+                        drawPath(path, Color(0xB5A4D936), style = Stroke(width = 1.25.dp.toPx()))
+                        drawCircle(Color(0x443FFF50), radius = squareWidth * .29f, center = androidx.compose.ui.geometry.Offset(centerX, centerY))
+                        drawCircle(Color(0xA06CFF58), radius = squareWidth * .125f, center = androidx.compose.ui.geometry.Offset(centerX, centerY))
+                        drawCircle(Color(0xFF9BFF58), radius = squareWidth * .075f, center = androidx.compose.ui.geometry.Offset(centerX, centerY))
+                    }
                 }
+            }
+        }
+        // Coordinates sit on the board's walnut surround, not over playable
+        // squares, so they remain clear at every device size and perspective.
+        for (displayRow in 0..7) {
+            val rank = if (flipped) displayRow + 1 else 8 - displayRow
+            Box(
+                Modifier.offset(x = maxWidth * .018f, y = boardTop + rowHeight * displayRow)
+                    .size(maxWidth * .065f, rowHeight),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = rank.toString(),
+                    color = Color(0xFFFFD476),
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+        for (displayFile in 0..7) {
+            val file = if (flipped) 7 - displayFile else displayFile
+            Box(
+                Modifier.offset(
+                    x = maxWidth * (.015f + .97f * displayFile / 8f),
+                    y = maxHeight * .895f,
+                ).size(maxWidth * .97f / 8f, maxHeight * .065f),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = ('a'.code + file).toChar().toString(),
+                    color = Color(0xFFFFD476),
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                )
             }
         }
         // Pieces are positioned on the exact same interpolated cells as Canvas.
@@ -185,25 +236,44 @@ private fun PerspectiveChessBoard(
                     Modifier.offset(left + cellWidth * displayFile, boardTop + rowHeight * displayRow)
                         .size(cellWidth, rowHeight),
                     contentAlignment = Alignment.Center,
-                ) { PerspectivePiece(piece, rowHeight.value * scale) }
+                ) { PerspectivePiece(piece, scale) }
             }
         }
     }
 }
 
 @Composable
-private fun PerspectivePiece(piece: Piece, cellHeight: Float) {
-    val glyph = when (piece.type) {
-        PieceType.KING -> "♚"; PieceType.QUEEN -> "♛"; PieceType.ROOK -> "♜"
-        PieceType.BISHOP -> "♝"; PieceType.KNIGHT -> "♞"; PieceType.PAWN -> "♟"
+private fun PerspectivePiece(piece: Piece, depthScale: Float) {
+    val resources = LocalContext.current.resources
+    val atlas = remember(resources) {
+        ImageBitmap.imageResource(resources, R.drawable.royal_3d_piece_atlas)
     }
-    val white = piece.color == PieceColor.WHITE
-    val fill = if (white) Color(0xFFFFE3AA) else Color(0xFF15110F)
-    val outline = if (white) Color(0xFF5B3012) else Color(0xFFD8A354)
-    val fontSize = (cellHeight * .84f).sp
-    Text(glyph, style = TextStyle(fontSize = fontSize, color = Color.Black.copy(alpha = .42f), drawStyle = Stroke(cellHeight * .085f)), modifier = Modifier.offset(y = 2.dp))
-    Text(glyph, style = TextStyle(fontSize = fontSize, color = outline, drawStyle = Stroke(cellHeight * .047f), fontWeight = FontWeight.Bold))
-    Text(glyph, style = TextStyle(fontSize = fontSize, color = fill, fontWeight = FontWeight.Bold))
+    val (column, row) = when (piece.color) {
+        PieceColor.BLACK -> when (piece.type) {
+            PieceType.KING -> 0 to 0; PieceType.QUEEN -> 1 to 0; PieceType.ROOK -> 2 to 0
+            PieceType.BISHOP -> 3 to 0; PieceType.KNIGHT -> 0 to 1; PieceType.PAWN -> 1 to 1
+        }
+        PieceColor.WHITE -> when (piece.type) {
+            PieceType.KING -> 2 to 1; PieceType.QUEEN -> 3 to 1; PieceType.ROOK -> 0 to 2
+            PieceType.BISHOP -> 1 to 2; PieceType.KNIGHT -> 2 to 2; PieceType.PAWN -> 3 to 2
+        }
+    }
+    Canvas(Modifier.fillMaxSize()) {
+        val sourceWidth = atlas.width / 4
+        val sourceHeight = atlas.height / 3
+        val side = (minOf(size.width, size.height) * depthScale).toInt()
+        val offset = IntOffset(
+            x = ((size.width - side) / 2f).toInt(),
+            y = (size.height - side).toInt(),
+        )
+        drawImage(
+            image = atlas,
+            srcOffset = IntOffset(column * sourceWidth, row * sourceHeight),
+            srcSize = IntSize(sourceWidth, sourceHeight),
+            dstOffset = offset,
+            dstSize = IntSize(side, side),
+        )
+    }
 }
 
 object GameBoardRenderers {
