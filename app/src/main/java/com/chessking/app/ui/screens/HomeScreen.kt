@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -21,11 +22,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -39,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.chessking.app.R
 import com.chessking.app.data.GameMode
+import com.chessking.app.data.SavedGame
 import com.chessking.app.data.boardSkins
 import com.chessking.app.online.UserProfile
 import com.chessking.app.online.WELCOME_TOKENS
@@ -53,10 +61,15 @@ import com.chessking.app.ui.theme.Gold
 import com.chessking.app.ui.theme.GoldLight
 import com.chessking.app.ui.theme.Ivory
 import com.chessking.app.ui.theme.Muted
+import kotlinx.coroutines.delay
 
 @Composable
 fun HomeScreen(
     user: UserProfile?,
+    savedGame: SavedGame?,
+    onContinue: () -> Unit,
+    onClaimBonus: () -> Unit,
+    onPuzzles: () -> Unit,
     onOnline: () -> Unit,
     onProfile: () -> Unit,
     onSkins: () -> Unit,
@@ -113,6 +126,13 @@ fun HomeScreen(
             } else if (user.activeMatch != null) {
                 TokenBanner("Your match is still running", "Rejoin before your place is lost", onOnline)
             }
+            if (user?.nextBonusAt != null) DailyBonus(user.dailyBonus, user.nextBonusAt, onClaimBonus)
+            if (savedGame != null) {
+                val opponent = if (savedGame.config.mode == GameMode.LOCAL) "Two players" else "Computer, level ${savedGame.config.aiLevel}"
+                Banner("Continue your game", "$opponent, move ${savedGame.moves.size / 2 + 1}", onContinue) {
+                    Icon(Icons.Rounded.PlayCircle, contentDescription = null, Modifier.size(40.dp), tint = GoldLight)
+                }
+            }
             ModeCard(
                 "Play online",
                 "Stake tokens against players worldwide",
@@ -132,6 +152,13 @@ fun HomeScreen(
                 R.drawable.art_pawns,
                 Color(0xFF281E19),
             ) { onOffline(GameMode.LOCAL) }
+            ModeCard(
+                "Checkmate puzzles",
+                "Find the winning move, even offline",
+                R.drawable.art_setup,
+                Color(0xFF1B1F2B),
+                onPuzzles,
+            )
             LinkRow("Board themes (${boardSkins.size})", onSkins, GoldLight)
             Spacer(Modifier.height(8.dp))
         }
@@ -139,7 +166,33 @@ fun HomeScreen(
 }
 
 @Composable
-private fun TokenBanner(title: String, subtitle: String, onClick: () -> Unit) {
+private fun DailyBonus(amount: Int, opensAt: Long, onClaim: () -> Unit) {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(opensAt) {
+        while (true) {
+            now = System.currentTimeMillis()
+            delay(10_000)
+        }
+    }
+    if (now >= opensAt) {
+        TokenBanner("Collect $amount tokens", "Your daily bonus is ready", onClaim)
+    } else {
+        val minutes = (opensAt - now) / 60_000 + 1
+        Text(
+            "Next $amount free tokens in ${if (minutes < 60) "$minutes min" else "${minutes / 60} h ${minutes % 60} min"}",
+            Modifier.fillMaxWidth(),
+            color = Muted,
+            fontSize = 14.sp,
+        )
+    }
+}
+
+@Composable
+private fun TokenBanner(title: String, subtitle: String, onClick: () -> Unit) =
+    Banner(title, subtitle, onClick) { TokenIcon(40.dp) }
+
+@Composable
+private fun Banner(title: String, subtitle: String, onClick: () -> Unit, icon: @Composable () -> Unit) {
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(20.dp),
@@ -147,7 +200,7 @@ private fun TokenBanner(title: String, subtitle: String, onClick: () -> Unit) {
         border = BorderStroke(1.dp, Gold.copy(alpha = 0.6f)),
     ) {
         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            TokenIcon(40.dp)
+            icon()
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(title, color = GoldLight, fontSize = 17.sp, fontWeight = FontWeight.Bold)

@@ -1,4 +1,4 @@
-import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, randomInt, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 
 const scryptAsync = promisify(scrypt);
@@ -22,6 +22,17 @@ export async function verifyPassword(password, stored) {
 }
 
 /** Only a hash of the token is stored, so a leaked database cannot be used to sign in. */
+// No 0/O or 1/I/L, so a code copied by hand is hard to misread.
+const CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
+
+/** A one-time code (about 79 bits) that replaces a forgotten password without needing email. */
+export function createRecoveryCode() {
+  const characters = Array.from({ length: 16 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]);
+  return characters.join("").match(/.{4}/g).join("-");
+}
+
+export const normalizeRecoveryCode = (code) => code.toUpperCase().replace(/[^A-Z0-9]/g, "");
+
 export function issueSession(store, userId) {
   const token = randomBytes(32).toString("base64url");
   store.addSession(hashToken(token), userId, Date.now() + SESSION_MS);

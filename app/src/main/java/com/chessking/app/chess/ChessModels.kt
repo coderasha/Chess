@@ -76,6 +76,35 @@ data class GameState(
             val state = GameState(board = board)
             return state.copy(positionHistory = listOf(state.positionKey()))
         }
+
+        fun fromFen(fen: String): GameState {
+            val (placement, side, castling, enPassant) = fen.split(' ')
+            val board = MutableList<Piece?>(64) { null }
+            placement.split('/').forEachIndexed { row, squares ->
+                var file = 0
+                for (char in squares) {
+                    if (char.isDigit()) {
+                        file += char.digitToInt()
+                    } else {
+                        val type = PieceType.entries.first { it.symbol == char.uppercaseChar() }
+                        board[square(file++, 7 - row)] = Piece(if (char.isUpperCase()) Color.WHITE else Color.BLACK, type)
+                    }
+                }
+            }
+            val state = GameState(
+                board = board,
+                sideToMove = if (side == "w") Color.WHITE else Color.BLACK,
+                whiteCastleKing = 'K' in castling,
+                whiteCastleQueen = 'Q' in castling,
+                blackCastleKing = 'k' in castling,
+                blackCastleQueen = 'q' in castling,
+                enPassantSquare = if (enPassant == "-") null else parseSquare(enPassant),
+            )
+            return state.copy(positionHistory = listOf(state.positionKey()))
+        }
+
+        /** Replays [moves] from the starting position. */
+        fun after(moves: List<Move>): GameState = moves.fold(initial(), ChessRules::applyMove)
     }
 
     fun positionKey(): String {
@@ -117,3 +146,16 @@ fun parseSquare(name: String): Int {
     require(name.length == 2)
     return square(name[0] - 'a', name[1] - '1')
 }
+
+/** Reads coordinate notation such as "e2e4" or "a7a8q". */
+fun parseMove(notation: String) = Move(
+    from = parseSquare(notation.substring(0, 2)),
+    to = parseSquare(notation.substring(2, 4)),
+    promotion = when (notation.getOrNull(4)) {
+        'q' -> PieceType.QUEEN
+        'r' -> PieceType.ROOK
+        'b' -> PieceType.BISHOP
+        'n' -> PieceType.KNIGHT
+        else -> null
+    },
+)

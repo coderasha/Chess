@@ -17,6 +17,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -30,6 +31,8 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.chessking.app.audio.GameFeedback
+import com.chessking.app.audio.rememberGameSounds
 import com.chessking.app.chess.Color as PieceColor
 import com.chessking.app.data.GameConfig
 import com.chessking.app.data.GameMode
@@ -46,6 +49,7 @@ import com.chessking.app.ui.theme.Muted
 import com.chessking.app.ui.theme.SurfaceRaised
 import com.chessking.app.viewmodel.AccountViewModel
 import com.chessking.app.viewmodel.GameViewModel
+import com.chessking.app.viewmodel.PuzzleViewModel
 
 enum class AppScreen(val tab: MainTab? = null) {
     HOME(MainTab.HOME),
@@ -56,13 +60,24 @@ enum class AppScreen(val tab: MainTab? = null) {
     SETUP,
     SKINS,
     GAME,
+    REVIEW,
+    PUZZLES,
+    PUZZLE,
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ChessKingApp(gameViewModel: GameViewModel, accountViewModel: AccountViewModel) {
+fun ChessKingApp(
+    gameViewModel: GameViewModel,
+    accountViewModel: AccountViewModel,
+    puzzleViewModel: PuzzleViewModel,
+) {
     val game by gameViewModel.uiState.collectAsStateWithLifecycle()
     val account by accountViewModel.uiState.collectAsStateWithLifecycle()
+    val puzzles by puzzleViewModel.uiState.collectAsStateWithLifecycle()
+    val savedGame by gameViewModel.savedGame.collectAsStateWithLifecycle()
+    val sounds = rememberGameSounds()
+    GameFeedback(game, sounds, account.soundOn)
 
     var screen by rememberSaveable { mutableStateOf(AppScreen.HOME) }
     var skinReturnScreen by rememberSaveable { mutableStateOf(AppScreen.HOME) }
@@ -72,6 +87,14 @@ fun ChessKingApp(gameViewModel: GameViewModel, accountViewModel: AccountViewMode
     var side by rememberSaveable { mutableStateOf(PieceColor.WHITE) }
     var onlineTime by rememberSaveable { mutableStateOf(TimeControl.RAPID_10) }
     var stake by rememberSaveable { mutableIntStateOf(100) }
+    var review by remember { mutableStateOf<GameReview?>(null) }
+    var reviewReturnScreen by remember { mutableStateOf(AppScreen.PROFILE) }
+
+    fun openReview(opened: GameReview) {
+        reviewReturnScreen = screen
+        review = opened
+        screen = AppScreen.REVIEW
+    }
 
     fun openSkins() {
         skinReturnScreen = screen
@@ -92,20 +115,29 @@ fun ChessKingApp(gameViewModel: GameViewModel, accountViewModel: AccountViewMode
 
     // The process may have been recreated while a game was on screen.
     LaunchedEffect(Unit) {
-        if (screen == AppScreen.GAME && !gameViewModel.hasGame) screen = AppScreen.HOME
+        if (screen == AppScreen.GAME && !gameViewModel.hasGame || screen == AppScreen.REVIEW) screen = AppScreen.HOME
+        if (screen == AppScreen.PUZZLE) screen = AppScreen.PUZZLES
     }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { gameViewModel.unpause() }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { gameViewModel.pause() }
     LifecycleEventEffect(Lifecycle.Event.ON_START) { accountViewModel.refresh() }
     // Stakes move when a match starts and when it ends.
     LaunchedEffect(game.matchStarted, game.outcome) {
         val balance = game.newBalance
-        if (balance != null) accountViewModel.matchEnded(balance)
+        val rating = game.newRating
+        if (balance != null && rating != null) accountViewModel.matchEnded(balance, rating)
         else if (game.isOnline && game.matchStarted) accountViewModel.refresh()
     }
     ImmersiveMode(enabled = screen == AppScreen.GAME)
 
     // The game screen handles Back itself, because leaving may cost tokens.
     BackHandler(enabled = screen != AppScreen.HOME && screen != AppScreen.GAME) {
-        screen = if (screen == AppScreen.SKINS) skinReturnScreen else AppScreen.HOME
+        screen = when (screen) {
+            AppScreen.SKINS -> skinReturnScreen
+            AppScreen.REVIEW -> reviewReturnScreen
+            AppScreen.PUZZLE -> AppScreen.PUZZLES
+            else -> AppScreen.HOME
+        }
     }
 
     Box(
@@ -146,10 +178,26 @@ fun ChessKingApp(gameViewModel: GameViewModel, accountViewModel: AccountViewMode
                         AppScreen.PROFILE -> if (account.user == null) {
                             AuthScreen(account, accountViewModel)
                         } else {
-                            ProfileScreen(account, accountViewModel, onSkins = ::openSkins)
+                            ProfileScreen(account, accountViewModel, onSkins = ::openSkins, onReview = { match ->
+                                openReview(
+                                    GameReview(
+                                        title = "Against ${match.opponent}",
+                                        result = "${match.result.label}, ${match.reason}",
+                                        moves = match.moves,
+                                        flipped = match.color == PieceColor.BLACK,
+                                    ),
+                                )
+                            })
                         }
                         else -> HomeScreen(
                             user = account.user,
+                            savedGame = savedGame,
+                            onContinue = {
+                                gameViewModel.continueSavedGame()
+                                if (gameViewModel.hasGame) screen = AppScreen.GAME
+                            },
+                            onClaimBonus = accountViewModel::claimDailyBonus,
+                            onPuzzles = { screen = AppScreen.PUZZLES },
                             onOnline = { screen = AppScreen.ONLINE },
                             onProfile = { screen = AppScreen.PROFILE },
                             onSkins = ::openSkins,
@@ -191,11 +239,54 @@ fun ChessKingApp(gameViewModel: GameViewModel, accountViewModel: AccountViewMode
                 onSelect = accountViewModel::selectSkin,
                 onBack = { screen = skinReturnScreen },
             )
+            AppScreen.PUZZLES -> PuzzleListScreen(
+                state = puzzles,
+                onOpen = {
+                    puzzleViewModel.open(it)
+                    screen = AppScreen.PUZZLE
+                },
+                onBack = { screen = AppScreen.HOME },
+            )
+            AppScreen.PUZZLE -> PuzzleScreen(
+                state = puzzles,
+                viewModel = puzzleViewModel,
+                skinIndex = account.selectedSkin,
+                viewMode = account.viewMode,
+                sounds = sounds,
+                soundOn = account.soundOn,
+                onSound = accountViewModel::setSound,
+                onBack = { screen = AppScreen.PUZZLES },
+            )
+            AppScreen.REVIEW -> review?.let {
+                ReviewScreen(it, account.selectedSkin, account.viewMode, onBack = { screen = reviewReturnScreen })
+            }
             else -> GameScreen(
                 state = game,
                 viewModel = gameViewModel,
                 skinIndex = account.selectedSkin,
-                playerName = account.user?.username,
+                player = account.user,
+                soundOn = account.soundOn,
+                onSound = accountViewModel::setSound,
+                onReview = {
+                    val outcome = game.outcome
+                    if (outcome != null) openReview(
+                        GameReview(
+                            title = "Game review",
+                            result = "${resultHeading(game)}. ${outcomeText(game, outcome)}.",
+                            moves = game.game.moveHistory,
+                            flipped = game.config.mode != GameMode.LOCAL && game.config.playerColor == PieceColor.BLACK,
+                        ),
+                    )
+                },
+                onPlayFree = {
+                    stake = 0
+                    startOnline()
+                },
+                onPlayComputer = {
+                    gameViewModel.leaveGame()
+                    setupMode = GameMode.COMPUTER
+                    screen = AppScreen.SETUP
+                },
                 onLeave = ::leaveGame,
                 onPlayAgain = {
                     gameViewModel.leaveGame()
@@ -207,7 +298,10 @@ fun ChessKingApp(gameViewModel: GameViewModel, accountViewModel: AccountViewMode
         }
     }
 
-    if (account.showWelcome) {
+    val recoveryCode = account.recoveryCode
+    if (recoveryCode != null) {
+        RecoveryCodeDialog(recoveryCode, accountViewModel::dismissRecoveryCode)
+    } else if (account.showWelcome) {
         AlertDialog(
             onDismissRequest = accountViewModel::dismissWelcome,
             containerColor = SurfaceRaised,

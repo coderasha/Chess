@@ -1,6 +1,7 @@
 package com.chessking.app.viewmodel
 
-import androidx.lifecycle.ViewModel
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.chessking.app.ai.ChessAi
 import com.chessking.app.chess.ChessRules
@@ -13,6 +14,8 @@ import com.chessking.app.chess.PieceType
 import com.chessking.app.chess.squareName
 import com.chessking.app.data.GameConfig
 import com.chessking.app.data.GameMode
+import com.chessking.app.data.SavedGame
+import com.chessking.app.data.SavedGameStore
 import com.chessking.app.data.TimeControl
 import com.chessking.app.data.ViewChangeRequest
 import com.chessking.app.data.ViewMode
@@ -45,11 +48,15 @@ data class GameUiState(
     val matchStarted: Boolean = false,
     val stake: Int = 0,
     val opponentName: String? = null,
+    val opponentRating: Int? = null,
+    val opponentCountry: String? = null,
     val opponentConnected: Boolean = true,
     val drawOfferReceived: Boolean = false,
     val drawOfferSent: Boolean = false,
     val tokenChange: Int? = null,
     val newBalance: Int? = null,
+    val ratingChange: Int? = null,
+    val newRating: Int? = null,
     val viewMode: ViewMode = config.viewMode,
     val viewRequest: ViewChangeRequest? = null,
     val viewStatusMessage: String? = null,
@@ -60,9 +67,14 @@ data class GameUiState(
     val onlineReady: Boolean get() = onlinePhase == OnlinePhase.PLAYING
 }
 
-class GameViewModel : ViewModel() {
+class GameViewModel(application: Application) : AndroidViewModel(application) {
     private val _uiState = MutableStateFlow(GameUiState())
     val uiState: StateFlow<GameUiState> = _uiState.asStateFlow()
+    private val saves = SavedGameStore(application)
+    private val _savedGame = MutableStateFlow(saves.load())
+
+    /** The unfinished offline game that Home offers to continue. */
+    val savedGame: StateFlow<SavedGame?> = _savedGame.asStateFlow()
     private var clockJob: Job? = null
     private var aiJob: Job? = null
     private val previousPositions = mutableListOf<GameState>()
@@ -87,6 +99,55 @@ class GameViewModel : ViewModel() {
         )
         startClock()
         maybePlayAi()
+    }
+
+    fun continueSavedGame() {
+        val saved = _savedGame.value ?: return
+        val positions = runCatching { saved.moves.runningFold(GameState.initial(), ChessRules::applyMove) }.getOrNull()
+        if (positions == null) {
+            clearSavedGame()
+            return
+        }
+        hasGame = true
+        onlineClient.disconnect()
+        aiJob?.cancel()
+        previousPositions.clear()
+        previousPositions += positions.dropLast(1)
+        _uiState.value = GameUiState(
+            game = positions.last(),
+            config = saved.config,
+            whiteTimeMs = saved.whiteTimeMs,
+            blackTimeMs = saved.blackTimeMs,
+            viewMode = saved.config.viewMode,
+        )
+        startClock()
+        maybePlayAi()
+    }
+
+    /** Stops an offline clock while nobody can see the board. Online clocks belong to the server. */
+    fun pause() {
+        if (!hasGame || _uiState.value.isOnline) return
+        clockJob?.cancel()
+        saveGame()
+    }
+
+    fun unpause() {
+        val ui = _uiState.value
+        if (hasGame && !ui.isOnline && ui.outcome == null) startClock()
+    }
+
+    private fun saveGame() {
+        val ui = _uiState.value
+        if (ui.isOnline || ui.outcome != null) return
+        if (ui.game.moveHistory.isEmpty()) return // Keeps an older save until this game really begins.
+        val saved = SavedGame(ui.config, ui.game.moveHistory, ui.whiteTimeMs, ui.blackTimeMs)
+        saves.save(saved)
+        _savedGame.value = saved
+    }
+
+    private fun clearSavedGame() {
+        saves.clear()
+        _savedGame.value = null
     }
 
     fun startOnlineGame(token: String, timeControl: TimeControl, stake: Int, viewMode: ViewMode) {
@@ -208,6 +269,7 @@ class GameViewModel : ViewModel() {
                 pendingPromotion = emptyList(),
             )
         }
+        clearSavedGame()
     }
 
     fun undoLastMove() {
@@ -227,6 +289,7 @@ class GameViewModel : ViewModel() {
             legalTargets = emptySet(),
             coachMessage = "Move undone",
         ) }
+        if (restored.moveHistory.isEmpty()) clearSavedGame() else saveGame()
         maybePlayAi()
     }
 
@@ -259,8 +322,10 @@ class GameViewModel : ViewModel() {
         _uiState.update { it.copy(coachMessage = "$verdict · $legal legal moves") }
     }
 
-    /** Leaves the board. A live online match must be resigned first. */
+    /** Leaves the board. An offline game is kept; a live online match must be resigned first. */
     fun leaveGame() {
+        pause()
+        hasGame = false
         onlineClient.disconnect()
         clockJob?.cancel()
         aiJob?.cancel()
@@ -294,7 +359,9 @@ class GameViewModel : ViewModel() {
         if (sendOnline && current.config.mode == GameMode.ONLINE) onlineClient.sendMove(move)
         if (_uiState.value.outcome != null) {
             clockJob?.cancel()
+            if (!current.isOnline) clearSavedGame()
         } else {
+            saveGame()
             maybePlayAi()
         }
     }
@@ -345,7 +412,10 @@ class GameViewModel : ViewModel() {
                         } else ui.copy(blackTimeMs = remaining)
                     }
                 }
-                if (_uiState.value.outcome != null) return@launch
+                if (_uiState.value.outcome != null) {
+                    if (!_uiState.value.isOnline) clearSavedGame()
+                    return@launch
+                }
             }
         }
     }
@@ -370,7 +440,7 @@ class GameViewModel : ViewModel() {
                 )
             }
             is OnlineEvent.MatchState -> {
-                val game = event.moves.fold(GameState.initial(), ChessRules::applyMove)
+                val game = GameState.after(event.moves)
                 _uiState.update {
                     val viewMode = event.viewMode ?: it.viewMode
                     it.copy(
@@ -383,6 +453,8 @@ class GameViewModel : ViewModel() {
                         matchStarted = true,
                         stake = event.stake,
                         opponentName = event.opponent,
+                        opponentRating = event.opponentRating,
+                        opponentCountry = event.opponentCountry,
                         opponentConnected = event.opponentConnected,
                         drawOfferReceived = event.drawOffered,
                         drawOfferSent = false,
@@ -412,6 +484,8 @@ class GameViewModel : ViewModel() {
                         matchStarted = true,
                         tokenChange = event.tokenChange,
                         newBalance = event.balance,
+                        ratingChange = event.ratingChange,
+                        newRating = event.rating,
                         drawOfferReceived = false,
                         viewRequest = null,
                         pendingPromotion = emptyList(),

@@ -20,6 +20,13 @@ object ChessRules {
     internal fun applyLegalMove(state: GameState, move: Move): GameState =
         applyUnchecked(state, move, recordHistory = true)
 
+    /** The position after a legal move, without recording it in the game's history. */
+    internal fun peek(state: GameState, move: Move): GameState =
+        applyUnchecked(state, move, recordHistory = false)
+
+    fun isCheckmate(state: GameState): Boolean =
+        isInCheck(state, state.sideToMove) && legalMoves(state).isEmpty()
+
     fun isInCheck(state: GameState, color: Color): Boolean {
         val king = state.board.indexOfFirst { it == Piece(color, PieceType.KING) }
         return king >= 0 && isSquareAttacked(state, king, color.opposite())

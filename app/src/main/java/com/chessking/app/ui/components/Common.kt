@@ -31,6 +31,8 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -200,6 +202,17 @@ fun ScreenHeader(
         }
         Text(title, Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium, color = Ivory)
         trailing()
+    }
+}
+
+@Composable
+fun SoundToggle(on: Boolean, onChange: (Boolean) -> Unit) {
+    IconButton(onClick = { onChange(!on) }) {
+        Icon(
+            if (on) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff,
+            contentDescription = if (on) "Turn sound off" else "Turn sound on",
+            tint = if (on) GoldLight else Muted,
+        )
     }
 }
 

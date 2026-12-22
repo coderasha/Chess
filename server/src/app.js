@@ -1,8 +1,12 @@
 import { createServer } from "node:http";
 import { WebSocketServer } from "ws";
-import { authenticate, hashPassword, issueSession, RateLimiter, revokeSession, verifyPassword } from "./auth.js";
+import {
+  authenticate, createRecoveryCode, hashPassword, issueSession, normalizeRecoveryCode, RateLimiter, revokeSession,
+  verifyPassword,
+} from "./auth.js";
 import { MatchService } from "./matches.js";
-import { Store, StoreError } from "./store.js";
+import { PROVISIONAL_DEVIATION } from "./rating.js";
+import { DAILY_BONUS, Store, StoreError } from "./store.js";
 
 const MAX_BODY_BYTES = 4096;
 const HEARTBEAT_MS = 15_000;
@@ -38,6 +42,11 @@ export function createApp({
     wins: user.wins,
     losses: user.losses,
     draws: user.draws,
+    country: user.country,
+    rating: Math.round(user.rating),
+    provisional: user.rating_deviation > PROVISIONAL_DEVIATION,
+    dailyBonus: DAILY_BONUS,
+    dailyBonusInMs: store.dailyBonusWait(user.id),
     activeMatch: matches.activeMatch(user.id),
   });
 
@@ -51,21 +60,46 @@ export function createApp({
     if (!limiter.allow(key)) throw new HttpError(429, "rate_limited", "Too many attempts. Please try again later");
   };
 
+  const checkPassword = (password) => {
+    if (typeof password !== "string" || password.length < 8 || password.length > 128) {
+      throw new HttpError(400, "invalid_password", "Use a password of at least 8 characters");
+    }
+  };
+
+  const checkCountry = (country) => {
+    if (country !== null && !(typeof country === "string" && /^[A-Z]{2}$/.test(country))) {
+      throw new HttpError(400, "invalid_country", "Choose a country from the list");
+    }
+  };
+
+  /** Asks for the password again before a change that could lock the owner out. */
+  const confirmPassword = async (request, user, password) => {
+    limit(logins, `${addressOf(request)}|${user.username.toLowerCase()}`);
+    if (typeof password !== "string" || !(await verifyPassword(password, user.password_hash))) {
+      throw new HttpError(403, "invalid_credentials", "Incorrect password");
+    }
+  };
+
+  const newRecoveryCode = async () => {
+    const code = createRecoveryCode();
+    return { code, hash: await hashPassword(normalizeRecoveryCode(code)) };
+  };
+
   const routes = {
     "GET /": () => ({ service: "Chess King", status: "ready" }),
     "GET /health": () => ({ status: "ready" }),
 
     "POST /v1/register": async (request) => {
-      const { username, password } = await readJson(request);
+      const { username, password, country = null } = await readJson(request);
       if (typeof username !== "string" || !/^[A-Za-z0-9_]{3,20}$/.test(username)) {
         throw new HttpError(400, "invalid_username", "Use 3–20 letters, numbers or underscores");
       }
-      if (typeof password !== "string" || password.length < 8 || password.length > 128) {
-        throw new HttpError(400, "invalid_password", "Use a password of at least 8 characters");
-      }
+      checkPassword(password);
+      checkCountry(country);
       limit(registrations, addressOf(request));
-      const user = store.createUser(username, await hashPassword(password));
-      return { token: issueSession(store, user.id), user: profile(user) };
+      const recovery = await newRecoveryCode();
+      const user = store.createUser(username, await hashPassword(password), { country, recoveryHash: recovery.hash });
+      return { token: issueSession(store, user.id), user: profile(user), recoveryCode: recovery.code };
     },
 
     "POST /v1/login": async (request) => {
@@ -81,6 +115,46 @@ export function createApp({
       return { token: issueSession(store, user.id), user: profile(user) };
     },
 
+    // A used code is replaced, so each one works once.
+    "POST /v1/recover": async (request) => {
+      const { username, recoveryCode, password } = await readJson(request);
+      if (typeof username !== "string" || typeof recoveryCode !== "string" || recoveryCode.length > 64) {
+        throw new HttpError(400, "invalid_request", "Enter your username and recovery code");
+      }
+      checkPassword(password);
+      limit(logins, `${addressOf(request)}|${username.toLowerCase()}`);
+      const user = store.findUserByName(username);
+      if (!(await verifyPassword(normalizeRecoveryCode(recoveryCode), user?.recovery_hash))) {
+        throw new HttpError(401, "invalid_credentials", "Incorrect username or recovery code");
+      }
+      const recovery = await newRecoveryCode();
+      store.resetPassword(user.id, await hashPassword(password), recovery.hash);
+      matches.kick(user.id);
+      return { token: issueSession(store, user.id), user: profile(user), recoveryCode: recovery.code };
+    },
+
+    "POST /v1/recovery-code": async (request) => {
+      const user = requireUser(request);
+      await confirmPassword(request, user, (await readJson(request)).password);
+      const recovery = await newRecoveryCode();
+      store.setRecoveryHash(user.id, recovery.hash);
+      return { recoveryCode: recovery.code };
+    },
+
+    "POST /v1/country": async (request) => {
+      const { id } = requireUser(request);
+      const { country = null } = await readJson(request);
+      checkCountry(country);
+      store.setCountry(id, country);
+      return profile(store.getUser(id));
+    },
+
+    "POST /v1/daily-bonus": (request) => {
+      const { id } = requireUser(request);
+      store.claimDailyBonus(id);
+      return profile(store.getUser(id));
+    },
+
     "POST /v1/logout": (request) => {
       revokeSession(store, request);
       return {};
@@ -92,18 +166,15 @@ export function createApp({
 
     "GET /v1/leaderboard": (request) => {
       const { id } = requireUser(request);
+      const by = new URL(request.url, "http://localhost").searchParams.get("by") === "tokens" ? "tokens" : "rating";
       return {
-        players: store.leaderboard().map(({ id: playerId, ...player }) => ({ ...player, isYou: playerId === id })),
+        players: store.leaderboard(by).map(({ id: playerId, ...player }) => ({ ...player, isYou: playerId === id })),
       };
     },
 
     "POST /v1/delete-account": async (request) => {
       const user = requireUser(request);
-      const { password } = await readJson(request);
-      limit(logins, `${addressOf(request)}|${user.username.toLowerCase()}`);
-      if (typeof password !== "string" || !(await verifyPassword(password, user.password_hash))) {
-        throw new HttpError(403, "invalid_credentials", "Incorrect password");
-      }
+      await confirmPassword(request, user, (await readJson(request)).password);
       if (matches.activeMatch(user.id)) {
         throw new HttpError(409, "match_active", "Finish your current match first");
       }

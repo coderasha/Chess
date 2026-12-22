@@ -14,7 +14,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             ChessKingTheme {
-                ChessKingApp(gameViewModel = viewModel(), accountViewModel = viewModel())
+                ChessKingApp(gameViewModel = viewModel(), accountViewModel = viewModel(), puzzleViewModel = viewModel())
             }
         }
     }

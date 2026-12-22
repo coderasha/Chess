@@ -3,6 +3,11 @@ import { WebSocket } from "ws";
 import { STAKES, StoreError } from "./store.js";
 
 const VIEW_CHANGE_TIMEOUT_MS = 15_000;
+// The rating gap allowed between opponents grows while a player waits.
+const RATING_RANGE = 100;
+const RATING_RANGE_PER_SECOND = 20;
+// Nobody should lose tokens to someone far out of their league. Free matches have no limit.
+const STAKED_RATING_LIMIT = 400;
 const opposite = (color) => (color === "white" ? "black" : "white");
 const clamp = (value, min, max) => Math.max(min, Math.min(Math.trunc(value), max));
 
@@ -16,11 +21,11 @@ export class MatchService {
     this.store = store;
     this.reconnectGraceMs = reconnectGraceMs;
     this.connections = new Map(); // userId -> ws
-    this.queues = new Map(); // "time:increment:stake" -> waiting player
-    this.queueKeys = new Map(); // userId -> queue key
+    this.waiting = new Map(); // userId -> search, in order of arrival
     this.games = new Map(); // gameId -> game
     this.gameByUser = new Map(); // userId -> game
     this.ticker = setInterval(() => this.#checkClocks(), 250);
+    this.matchmaker = setInterval(() => this.#pairWaiting(), 1000);
   }
 
   // Connections --------------------------------------------------------------
@@ -70,6 +75,7 @@ export class MatchService {
   /** Ends every live game with a refund, for a clean shutdown. */
   shutdown() {
     clearInterval(this.ticker);
+    clearInterval(this.matchmaker);
     for (const game of [...this.games.values()]) this.#finish(game, null, "server restart", true);
     for (const ws of this.connections.values()) ws.close(1012, "Server restarting");
   }
@@ -107,23 +113,45 @@ export class MatchService {
     }
     const stake = message.stake ?? 0;
     if (!STAKES.includes(stake)) return this.#error(user.id, "invalid_stake", "Choose one of the listed stakes");
-    if (this.store.getUser(user.id).balance < stake) {
+    const { balance, rating } = this.store.getUser(user.id);
+    if (balance < stake) {
       return this.#error(user.id, "insufficient_tokens", "You do not have enough tokens for this stake");
     }
     this.#leaveQueue(user.id);
     const timeMs = clamp(Number(message.timeMs) || 600_000, 60_000, 3_600_000);
     const incrementMs = clamp(Number(message.incrementMs) || 0, 0, 60_000);
-    const key = `${timeMs}:${incrementMs}:${stake}`;
+    this.waiting.set(user.id, { user, rating, stake, timeMs, incrementMs, since: Date.now() });
+    this.#sendTo(user.id, { type: "waiting" });
+    this.#pairWaiting();
+  }
 
-    const waiting = this.queues.get(key);
-    if (!waiting) {
-      this.queues.set(key, user);
-      this.queueKeys.set(user.id, key);
-      this.#sendTo(user.id, { type: "waiting" });
-      return;
+  /** Pairs everyone who can be, longest wait first, each with the closest rating available. */
+  #pairWaiting() {
+    const now = Date.now();
+    const range = (search) => {
+      const width = RATING_RANGE + RATING_RANGE_PER_SECOND * ((now - search.since) / 1000);
+      if (search.stake > 0) return Math.min(width, STAKED_RATING_LIMIT);
+      return width > STAKED_RATING_LIMIT ? Infinity : width;
+    };
+    for (const search of [...this.waiting.values()]) {
+      if (!this.waiting.has(search.user.id)) continue; // paired earlier in this pass
+      let best = null;
+      let bestGap = Infinity;
+      for (const other of this.waiting.values()) {
+        if (other === search || other.stake !== search.stake) continue;
+        if (other.timeMs !== search.timeMs || other.incrementMs !== search.incrementMs) continue;
+        const gap = Math.abs(other.rating - search.rating);
+        // The wider range decides, so a new arrival can rescue someone who has waited long.
+        if (gap > Math.max(range(search), range(other)) || (best && gap >= bestGap)) continue;
+        if (search.stake > 0 && this.store.pairLimitReached(search.user.id, other.user.id)) continue;
+        best = other;
+        bestGap = gap;
+      }
+      if (!best) continue;
+      this.#leaveQueue(search.user.id);
+      this.#leaveQueue(best.user.id);
+      this.#start(search.user, best.user, search);
     }
-    this.#leaveQueue(waiting.id);
-    this.#start(waiting, user, { stake, timeMs, incrementMs });
   }
 
   #start(first, second, { stake, timeMs, incrementMs }) {
@@ -136,12 +164,16 @@ export class MatchService {
       for (const player of [first, second]) this.#error(player.id, error.code, error.message);
       return;
     }
+    const seat = ({ id: userId }) => {
+      const { username, country, rating } = this.store.getUser(userId);
+      return { id: userId, username, country, rating: Math.round(rating) };
+    };
     const game = {
       id,
       stake,
       incrementMs,
-      white: { id: white.id, username: white.username },
-      black: { id: black.id, username: black.username },
+      white: seat(white),
+      black: seat(black),
       chess: new Chess(),
       moves: [],
       clocks: { white: timeMs, black: timeMs },
@@ -174,7 +206,7 @@ export class MatchService {
       return this.#error(user.id, "match_not_found", "That match is no longer available");
     }
     const color = match.white_id === user.id ? "white" : "black";
-    this.#sendResult(user.id, color, match.stake, match.winner, match.reason);
+    this.#sendResult(user.id, color, match);
   }
 
   #move(game, color, notation) {
@@ -282,22 +314,26 @@ export class MatchService {
     // Settle first: if the write fails the game stays live instead of being
     // reported as finished without the tokens having moved.
     this.store.settleMatch(game.id, { winner, reason, moves: game.moves.join(" "), aborted });
+    const match = this.store.getMatch(game.id);
     clearTimeout(game.viewChange?.timer);
     Object.values(game.graceTimers).forEach(clearTimeout);
     this.games.delete(game.id);
     for (const color of ["white", "black"]) {
       this.gameByUser.delete(game[color].id);
-      this.#sendResult(game[color].id, color, game.stake, winner, reason);
+      this.#sendResult(game[color].id, color, match);
     }
   }
 
-  #sendResult(userId, color, stake, winner, reason) {
+  #sendResult(userId, color, { stake, winner, reason, ...match }) {
+    const { balance, rating } = this.store.getUser(userId);
     this.#sendTo(userId, {
       type: "finished",
       winner,
       reason,
       tokenChange: !winner ? 0 : winner === color ? stake : -stake,
-      balance: this.store.getUser(userId)?.balance ?? 0,
+      balance,
+      ratingChange: match[`${color}_rating_change`],
+      rating: Math.round(rating),
     });
   }
 
@@ -336,6 +372,8 @@ export class MatchService {
       incrementMs: game.incrementMs,
       stake: game.stake,
       opponent: opponent.username,
+      opponentRating: opponent.rating,
+      opponentCountry: opponent.country,
       opponentConnected: this.connections.has(opponent.id),
       drawOffered: game.drawOffer === opposite(color),
       viewMode: game.viewMode,
@@ -348,10 +386,7 @@ export class MatchService {
   }
 
   #leaveQueue(userId) {
-    const key = this.queueKeys.get(userId);
-    if (!key) return;
-    this.queueKeys.delete(userId);
-    if (this.queues.get(key)?.id === userId) this.queues.delete(key);
+    this.waiting.delete(userId);
   }
 
   #error(userId, code, message) {

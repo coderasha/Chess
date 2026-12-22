@@ -6,7 +6,13 @@ A premium native Android chess app built with Kotlin and Jetpack Compose.
 
 - Player accounts, each starting with 1,000 tokens
 - Online matches for a stake of 50 to 1,000 tokens, or free; the winner takes both stakes and a draw returns them
-- Leaderboard, match history, and rejoining a match after losing the connection
+- 100 free tokens a day, so nobody is locked out after losing
+- Glicko ratings, with opponents matched by rating and the search widening while a player waits
+- Country flags, rating and token leaderboards, move-by-move review of finished games
+- Account recovery with a one-time code, so no email service is needed
+- 120 checkmate puzzles that work offline and accept every correct solution
+- Unfinished offline games are saved and can be continued; sounds and vibration can be turned off
+- Match history, and rejoining a match after losing the connection
 - Complete legal move validation: check, checkmate, stalemate, castling, en passant, and promotion
 - Automatic and claimable draws, plus draw offers online
 - Ten computer levels using iterative-deepening alpha-beta search
@@ -50,4 +56,11 @@ The server alone decides results and moves tokens; the app only sends moves. Whe
 - If someone drops out before both players have moved, the match is cancelled and stakes are returned.
 - If the server stops or crashes, live matches are cancelled and stakes are returned.
 
-The starting amount and the stakes are set in `server/src/store.js`; the app's copies are in `ApiClient.kt`.
+- Two players can meet for tokens three times in 24 hours. After that they are only paired for free matches, which stops one person feeding tokens to a second account.
+- The daily bonus can be collected once per UTC day.
+
+The amounts, limits and stakes are set in `server/src/store.js`; the app's copies of the starting amount and stakes are in `ApiClient.kt`.
+
+## How ratings work
+
+Ratings use Glicko-1 (`server/src/rating.js`) and start at 1000. Every finished online match counts, including free ones. A rating is provisional, shown as `1000?`, until its deviation falls to 110, and provisional players are left off the rating leaderboard. The search starts within 100 points and widens by 20 a second, up to 400 for staked matches and without limit for free ones.

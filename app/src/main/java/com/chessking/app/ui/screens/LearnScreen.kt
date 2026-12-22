@@ -69,7 +69,14 @@ private val lessons = listOf(
         "A draw returns each player's stake.",
         "If you lose your connection you have one minute to come back before the match is forfeited. Your clock keeps running.",
         "If someone drops out before both players have moved, the match is cancelled and stakes are returned.",
-        "Out of tokens? Free matches are always open.",
+        "Collect 100 free tokens every day from Home. Free matches are always open too.",
+        "You can play the same person for tokens three times a day. After that, your matches together are free.",
+    )),
+    Lesson("♔", "Ratings and fair matches", listOf(
+        "Everyone starts at 1000. Beating a stronger player raises your rating more than beating a weaker one.",
+        "A question mark, as in 1000?, means you haven't played enough for the rating to be reliable. It moves in big steps until then.",
+        "We look for opponents close to your rating first, then widen the search while you wait.",
+        "Help from a chess program or another person is not allowed in online matches.",
     )),
     Lesson("♟", "Opening advice", listOf(
         "Put a pawn in the center early, usually on e4 or d4.",

@@ -2,8 +2,7 @@ package com.chessking.app.online
 
 import com.chessking.app.chess.Color
 import com.chessking.app.chess.Move
-import com.chessking.app.chess.PieceType
-import com.chessking.app.chess.parseSquare
+import com.chessking.app.chess.parseMove
 import com.chessking.app.data.ViewMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -29,6 +28,8 @@ sealed interface OnlineEvent {
         val blackTimeMs: Long,
         val stake: Int,
         val opponent: String,
+        val opponentRating: Int,
+        val opponentCountry: String?,
         val opponentConnected: Boolean,
         val drawOffered: Boolean,
         val viewMode: ViewMode?,
@@ -41,6 +42,9 @@ sealed interface OnlineEvent {
         val reason: String,
         val tokenChange: Int,
         val balance: Int,
+        /** Null when the match did not count for rating. */
+        val ratingChange: Int?,
+        val rating: Int,
     ) : OnlineEvent
     data class OpponentConnection(val connected: Boolean) : OnlineEvent
     data object DrawOffered : OnlineEvent
@@ -187,6 +191,8 @@ class OnlineClient(
             blackTimeMs = json.getLong("blackTimeMs"),
             stake = json.getInt("stake"),
             opponent = json.getString("opponent"),
+            opponentRating = json.getInt("opponentRating"),
+            opponentCountry = if (json.isNull("opponentCountry")) null else json.getString("opponentCountry"),
             opponentConnected = json.getBoolean("opponentConnected"),
             drawOffered = json.getBoolean("drawOffered"),
             viewMode = if (json.isNull("viewMode")) null else parseViewMode(json, "viewMode"),
@@ -203,6 +209,8 @@ class OnlineClient(
             reason = json.getString("reason"),
             tokenChange = json.getInt("tokenChange"),
             balance = json.getInt("balance"),
+            ratingChange = if (json.isNull("ratingChange")) null else json.getInt("ratingChange"),
+            rating = json.getInt("rating"),
         )
         "opponent_disconnected" -> OnlineEvent.OpponentConnection(false)
         "opponent_reconnected" -> OnlineEvent.OpponentConnection(true)
@@ -233,18 +241,6 @@ class OnlineClient(
     }
 
     private fun parseViewMode(json: JSONObject, key: String) = ViewMode.fromServerValue(json.optString(key))
-
-    private fun parseMove(notation: String) = Move(
-        from = parseSquare(notation.substring(0, 2)),
-        to = parseSquare(notation.substring(2, 4)),
-        promotion = when (notation.getOrNull(4)) {
-            'q' -> PieceType.QUEEN
-            'r' -> PieceType.ROOK
-            'b' -> PieceType.BISHOP
-            'n' -> PieceType.KNIGHT
-            else -> null
-        },
-    )
 
     private companion object {
         const val MAX_FAILURES = 14 // About a minute, the server's grace period.

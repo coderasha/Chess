@@ -62,7 +62,12 @@ import com.chessking.app.data.GameMode
 import com.chessking.app.data.ViewMode
 import com.chessking.app.data.boardSkins
 import com.chessking.app.rendering.GameBoardRenderers
+import com.chessking.app.online.UserProfile
 import com.chessking.app.ui.components.GoldButton
+import com.chessking.app.ui.components.SoundToggle
+import com.chessking.app.ui.components.countryFlag
+import com.chessking.app.ui.components.countryName
+import com.chessking.app.ui.components.formatRating
 import com.chessking.app.ui.components.PanelBorder
 import com.chessking.app.ui.components.PanelColor
 import com.chessking.app.ui.components.TokenAmount
@@ -86,18 +91,24 @@ fun GameScreen(
     state: GameUiState,
     viewModel: GameViewModel,
     skinIndex: Int,
-    playerName: String?,
+    player: UserProfile?,
+    soundOn: Boolean,
+    onSound: (Boolean) -> Unit,
     onLeave: () -> Unit,
     onPlayAgain: () -> Unit,
+    onReview: () -> Unit,
+    onPlayFree: () -> Unit,
+    onPlayComputer: () -> Unit,
 ) {
     var confirmResign by remember { mutableStateOf(false) }
     val live = state.outcome == null && state.onlinePhase != OnlinePhase.CLOSED
-    val needsConfirmation = live && (if (state.isOnline) state.matchStarted else state.game.moveHistory.isNotEmpty())
+    // Offline games are saved, so only a live online match costs anything to leave.
+    val needsConfirmation = live && state.isOnline && state.matchStarted
     val back = { if (needsConfirmation) confirmResign = true else onLeave() }
     BackHandler(onBack = back)
 
     if (state.isOnline && !state.matchStarted) {
-        MatchmakingScreen(state, onLeave)
+        MatchmakingScreen(state, onLeave, onPlayFree, onPlayComputer)
         return
     }
 
@@ -127,8 +138,9 @@ fun GameScreen(
                     )
                 }
                 if (state.stake > 0) TokenAmount(state.stake * 2, Modifier.padding(end = 8.dp), fontSize = 17, color = GoldLight)
+                SoundToggle(soundOn, onSound)
             }
-            PlayerBar(state, topColor, playerName)
+            PlayerBar(state, topColor, player)
             Spacer(Modifier.height(8.dp))
             Box(Modifier.weight(1f, fill = false).aspectRatio(1f)) {
                 GameBoardRenderers.resolve(state.viewMode).Render(
@@ -142,7 +154,7 @@ fun GameScreen(
                 )
             }
             Spacer(Modifier.height(8.dp))
-            PlayerBar(state, topColor.opposite(), playerName)
+            PlayerBar(state, topColor.opposite(), player)
             Text(
                 statusText(state),
                 Modifier.padding(top = 10.dp),
@@ -180,7 +192,7 @@ fun GameScreen(
             }
         }
 
-        if (!live) ResultOverlay(state, onPlayAgain, onLeave)
+        if (!live) ResultOverlay(state, onPlayAgain, onReview, onLeave)
     }
 
     GameDialogs(state, viewModel)
@@ -210,30 +222,7 @@ fun GameScreen(
 @Composable
 private fun GameDialogs(state: GameUiState, viewModel: GameViewModel) {
     if (state.pendingPromotion.isNotEmpty()) {
-        AlertDialog(
-            onDismissRequest = viewModel::dismissPromotion,
-            containerColor = SurfaceRaised,
-            title = { Text("Promote your pawn", color = Ivory) },
-            text = {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    listOf(
-                        PieceType.QUEEN to "♛", PieceType.ROOK to "♜", PieceType.BISHOP to "♝", PieceType.KNIGHT to "♞",
-                    ).forEach { (type, glyph) ->
-                        Text(
-                            glyph,
-                            Modifier.clip(RoundedCornerShape(12.dp))
-                                .clickable(role = Role.Button) { viewModel.choosePromotion(type) }
-                                .semantics { contentDescription = type.name.lowercase() }
-                                .padding(10.dp),
-                            fontSize = 40.sp,
-                            color = GoldLight,
-                        )
-                    }
-                }
-            },
-            confirmButton = {},
-            dismissButton = { TextButton(onClick = viewModel::dismissPromotion) { Text("Cancel", color = Muted) } },
-        )
+        PromotionDialog(viewModel::choosePromotion, viewModel::dismissPromotion)
     } else if (state.drawOfferReceived && state.outcome == null) {
         Question(
             title = "${state.opponentName} offers a draw",
@@ -254,6 +243,34 @@ private fun GameDialogs(state: GameUiState, viewModel: GameViewModel) {
 }
 
 @Composable
+fun PromotionDialog(onChoose: (PieceType) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = SurfaceRaised,
+        title = { Text("Promote your pawn", color = Ivory) },
+        text = {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                listOf(
+                    PieceType.QUEEN to "♛", PieceType.ROOK to "♜", PieceType.BISHOP to "♝", PieceType.KNIGHT to "♞",
+                ).forEach { (type, glyph) ->
+                    Text(
+                        glyph,
+                        Modifier.clip(RoundedCornerShape(12.dp))
+                            .clickable(role = Role.Button) { onChoose(type) }
+                            .semantics { contentDescription = type.name.lowercase() }
+                            .padding(10.dp),
+                        fontSize = 40.sp,
+                        color = GoldLight,
+                    )
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = Muted) } },
+    )
+}
+
+@Composable
 private fun Question(title: String, text: String, accept: String, decline: String, onAnswer: (Boolean) -> Unit) {
     AlertDialog(
         onDismissRequest = { },
@@ -266,7 +283,14 @@ private fun Question(title: String, text: String, accept: String, decline: Strin
 }
 
 @Composable
-private fun PlayerBar(state: GameUiState, color: PieceColor, playerName: String?) {
+private fun PlayerBar(state: GameUiState, color: PieceColor, player: UserProfile?) {
+    val isYou = color == state.config.playerColor
+    val rating = when {
+        !state.isOnline -> null
+        isYou -> player?.let { formatRating(it.rating, it.provisional) }
+        else -> state.opponentRating?.let { formatRating(it) }
+    }
+    val country = if (!state.isOnline) null else if (isYou) player?.country else state.opponentCountry
     val active = state.outcome == null && state.game.sideToMove == color
     val millis = if (color == PieceColor.WHITE) state.whiteTimeMs else state.blackTimeMs
     val low = active && millis != null && millis < 20_000
@@ -280,14 +304,23 @@ private fun PlayerBar(state: GameUiState, color: PieceColor, playerName: String?
         }
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
-            Text(
-                nameOf(state, color, playerName),
-                color = Ivory,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    nameOf(state, color, player?.username),
+                    Modifier.weight(1f, fill = false),
+                    color = Ivory,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (rating != null) Text(rating, Modifier.padding(start = 8.dp), color = GoldLight, fontSize = 14.sp)
+                if (country != null) Text(
+                    countryFlag(country),
+                    Modifier.padding(start = 8.dp).semantics { contentDescription = countryName(country) },
+                    fontSize = 15.sp,
+                )
+            }
             Text(
                 when {
                     active && state.isAiThinking -> "Thinking"
@@ -346,7 +379,7 @@ private fun Tool(icon: ImageVector, label: String, enabled: Boolean, onClick: ()
 }
 
 @Composable
-private fun ResultOverlay(state: GameUiState, onPlayAgain: () -> Unit, onLeave: () -> Unit) {
+private fun ResultOverlay(state: GameUiState, onPlayAgain: () -> Unit, onReview: () -> Unit, onLeave: () -> Unit) {
     Box(
         // Swallows taps so the finished board cannot be played on.
         Modifier.fillMaxSize().background(Color(0xCC08090B)).pointerInput(Unit) { detectTapGestures { } },
@@ -395,10 +428,23 @@ private fun ResultOverlay(state: GameUiState, onPlayAgain: () -> Unit, onLeave: 
                 Spacer(Modifier.height(4.dp))
                 Text("Balance ${formatTokens(state.newBalance)}", color = Ivory, fontSize = 15.sp)
             }
+            if (state.ratingChange != null && state.newRating != null) {
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "Rating ${state.newRating} (${formatTokenChange(state.ratingChange)})",
+                    color = Ivory,
+                    fontSize = 15.sp,
+                )
+            }
             Spacer(Modifier.height(26.dp))
             GoldButton(if (state.isOnline) "Find another match" else "Play again", onPlayAgain)
             Spacer(Modifier.height(4.dp))
-            if (!state.isOnline) TextButton(onClick = onLeave) { Text("Return home", color = GoldLight) }
+            Row {
+                if (state.outcome != null && state.game.moveHistory.isNotEmpty()) {
+                    TextButton(onClick = onReview) { Text("Review game", color = GoldLight) }
+                }
+                if (!state.isOnline) TextButton(onClick = onLeave) { Text("Return home", color = GoldLight) }
+            }
         }
     }
 }
@@ -435,7 +481,7 @@ private fun formatClock(millis: Long?): String {
     return "%d:%02d".format(totalSeconds / 60, totalSeconds % 60)
 }
 
-private fun resultHeading(state: GameUiState): String {
+fun resultHeading(state: GameUiState): String {
     val outcome = state.outcome ?: return "Disconnected"
     return when {
         outcome.reason == GameEnd.ABORTED -> "Match cancelled"
@@ -446,7 +492,7 @@ private fun resultHeading(state: GameUiState): String {
     }
 }
 
-private fun outcomeText(state: GameUiState, outcome: GameOutcome): String {
+fun outcomeText(state: GameUiState, outcome: GameOutcome): String {
     val youWon = outcome.winner == state.config.playerColor
     val local = state.config.mode == GameMode.LOCAL
     return when (outcome.reason) {

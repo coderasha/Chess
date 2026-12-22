@@ -17,6 +17,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -41,6 +46,7 @@ import com.chessking.app.ui.theme.Muted
 import com.chessking.app.viewmodel.AccountUiState
 import com.chessking.app.viewmodel.GameUiState
 import com.chessking.app.viewmodel.OnlinePhase
+import kotlinx.coroutines.delay
 
 @Composable
 fun OnlineScreen(
@@ -75,6 +81,11 @@ fun OnlineScreen(
                     GoldButton("Rejoin match", { onResume(match) })
                 }
             }
+            Text(
+                "We'll look for an opponent rated near your ${user.rating}.",
+                color = Muted,
+                fontSize = 14.sp,
+            )
             Panel(title = "Your stake") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     STAKES.chunked(3).forEach { row ->
@@ -128,7 +139,20 @@ fun OnlineScreen(
 
 /** Shown from pressing Start until an opponent is found, or if that fails. */
 @Composable
-fun MatchmakingScreen(state: GameUiState, onCancel: () -> Unit) {
+fun MatchmakingScreen(
+    state: GameUiState,
+    onCancel: () -> Unit,
+    onPlayFree: () -> Unit,
+    onPlayComputer: () -> Unit,
+) {
+    var waitedLong by remember { mutableStateOf(false) }
+    LaunchedEffect(state.onlinePhase, state.stake) {
+        waitedLong = false
+        if (state.onlinePhase == OnlinePhase.SEARCHING) {
+            delay(30_000)
+            waitedLong = true
+        }
+    }
     val failed = state.onlinePhase == OnlinePhase.CLOSED
     Column(
         Modifier.fillMaxSize().padding(32.dp),
@@ -165,7 +189,22 @@ fun MatchmakingScreen(state: GameUiState, onCancel: () -> Unit) {
             TokenAmount(state.stake * 2, fontSize = 26, color = GoldLight)
             Text("to the winner", color = Muted, fontSize = 13.sp)
         }
-        Spacer(Modifier.height(40.dp))
+        if (waitedLong) {
+            Spacer(Modifier.height(28.dp))
+            Text(
+                if (state.stake > 0) "Nobody near your rating is looking for this match yet. Keep waiting, or play for free against a wider range of players."
+                else "Nobody else is looking for this match yet. Keep waiting, or practise against the computer.",
+                color = Ivory,
+                fontSize = 14.sp,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(14.dp))
+            GoldButton(
+                if (state.stake > 0) "Find a free match" else "Play the computer",
+                if (state.stake > 0) onPlayFree else onPlayComputer,
+            )
+        }
+        Spacer(Modifier.height(if (waitedLong) 12.dp else 40.dp))
         OutlinedButton(onClick = onCancel, Modifier.fillMaxWidth().height(52.dp)) {
             Text(if (failed) "Back" else "Cancel", color = GoldLight, fontWeight = FontWeight.Bold)
         }
