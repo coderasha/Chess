@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Based on the chess pieces by Colin M.L. Burnett, BSD licence. See assets/licenses.txt. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="45dp" android:height="45dp" android:viewportWidth="43" android:viewportHeight="43">
+    <group android:translateX="-1" android:translateY="-1">
+        <path android:pathData="M22.5 11.63V6M20 8H25" android:strokeColor="#2B2621" android:strokeWidth="1.35" android:strokeLineCap="round" android:strokeLineJoin="miter" />
+        <path android:pathData="M22.5 25S27 17.5 25.5 14.5C25.5 14.5 24.5 12 22.5 12S19.5 14.5 19.5 14.5C18 17.5 22.5 25 22.5 25" android:strokeColor="#2B2621" android:strokeWidth="1.35" android:strokeLineCap="butt" android:strokeLineJoin="miter">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="linear" android:startX="14" android:startY="7" android:endX="26" android:endY="40" android:startColor="#FFFFFF" android:endColor="#E6DCC8" />
+            </aapt:attr>
+        </path>
+        <path android:pathData="M11.5 37C17 40.5 27 40.5 32.5 37V30S41.5 25.5 38.5 19.5C34.5 13 25 16 22.5 23.5V27V23.5C19 16 9.5 13 6.5 19.5C3.5 25.5 11.5 29.5 11.5 29.5Z" android:strokeColor="#2B2621" android:strokeWidth="1.35" android:strokeLineCap="round" android:strokeLineJoin="round">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="linear" android:startX="14" android:startY="7" android:endX="26" android:endY="40" android:startColor="#FFFFFF" android:endColor="#E6DCC8" />
+            </aapt:attr>
+        </path>
+        <path android:pathData="M11.5 30C17 27 27 27 32.5 30M11.5 33.5C17 30.5 27 30.5 32.5 33.5M11.5 37C17 34 27 34 32.5 37" android:strokeColor="#2B2621" android:strokeWidth="1.35" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    </group>
+</vector>

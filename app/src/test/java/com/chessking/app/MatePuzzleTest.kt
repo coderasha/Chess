@@ -12,15 +12,39 @@ import org.junit.Test
 import java.io.File
 
 class MatePuzzleTest {
+    private val puzzles = File("src/main/assets/puzzles.txt").readLines().filter(String::isNotBlank).map(MatePuzzle::parse)
+
     @Test
     fun everyPuzzleHasExactlyTheMateItPromises() {
-        val lines = File("src/main/assets/puzzles.txt").readLines().filter(String::isNotBlank)
-        assertEquals(120, lines.size)
-        for (line in lines) {
-            val puzzle = MatePuzzle.parse(line)
-            val solutions = MateSolver.winningMoves(puzzle.start, puzzle.moves)
-            assertTrue("No solution: $line", parseMove(line.substringAfterLast('|')) in solutions)
-            if (puzzle.moves == 2) assertTrue("Has mate in 1: $line", MateSolver.winningMoves(puzzle.start, 1).isEmpty())
+        for (puzzle in puzzles) {
+            assertTrue("No solution: $puzzle", MateSolver.forcesMate(puzzle.start, puzzle.firstMove, puzzle.moves))
+            if (puzzle.moves > 1) {
+                assertTrue("Has a faster mate: $puzzle", MateSolver.winningMoves(puzzle.start, puzzle.moves - 1).isEmpty())
+            }
+        }
+    }
+
+    @Test
+    fun fiftyDifferentPuzzlesGetSteadilyHarder() {
+        assertEquals(50, puzzles.map { it.fen }.distinct().size)
+        puzzles.zipWithNext { easier, harder ->
+            assertTrue("$harder is out of order", harder.difficulty > easier.difficulty && harder.moves >= easier.moves)
+        }
+    }
+
+    @Test
+    fun everyPuzzleCanBePlayedToTheEnd() {
+        for (puzzle in puzzles) {
+            var state = puzzle.start
+            var move = puzzle.firstMove
+            for (left in puzzle.moves downTo 1) {
+                state = ChessRules.applyMove(state, move)
+                if (ChessRules.isCheckmate(state)) break
+                assertTrue("No mate in time: $puzzle", left > 1)
+                state = ChessRules.applyMove(state, MateSolver.bestDefence(state, left - 1))
+                move = MateSolver.winningMoves(state, left - 1).first()
+            }
+            assertTrue("Not mated: $puzzle", ChessRules.isCheckmate(state))
         }
     }
 

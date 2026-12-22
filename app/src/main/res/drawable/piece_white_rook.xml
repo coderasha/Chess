@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Based on the chess pieces by Colin M.L. Burnett, BSD licence. See assets/licenses.txt. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="45dp" android:height="45dp" android:viewportWidth="43" android:viewportHeight="43">
+    <group android:translateX="-1" android:translateY="-1">
+        <path android:pathData="M9 39H36V36H9ZM12 36V32H33V36ZM11 14V9H15V11H20V9H25V11H30V9H34V14" android:strokeColor="#2B2621" android:strokeWidth="1.35" android:strokeLineCap="butt" android:strokeLineJoin="round">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="linear" android:startX="14" android:startY="7" android:endX="26" android:endY="40" android:startColor="#FFFFFF" android:endColor="#E6DCC8" />
+            </aapt:attr>
+        </path>
+        <path android:pathData="M34 14L31 17H14L11 14" android:strokeColor="#2B2621" android:strokeWidth="1.35" android:strokeLineCap="round" android:strokeLineJoin="round">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="linear" android:startX="14" android:startY="7" android:endX="26" android:endY="40" android:startColor="#FFFFFF" android:endColor="#E6DCC8" />
+            </aapt:attr>
+        </path>
+        <path android:pathData="M31 17V29.5H14V17" android:strokeColor="#2B2621" android:strokeWidth="1.35" android:strokeLineCap="butt" android:strokeLineJoin="miter">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="linear" android:startX="14" android:startY="7" android:endX="26" android:endY="40" android:startColor="#FFFFFF" android:endColor="#E6DCC8" />
+            </aapt:attr>
+        </path>
+        <path android:pathData="M31 29.5L32.5 32H12.5L14 29.5" android:strokeColor="#2B2621" android:strokeWidth="1.35" android:strokeLineCap="round" android:strokeLineJoin="round">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="linear" android:startX="14" android:startY="7" android:endX="26" android:endY="40" android:startColor="#FFFFFF" android:endColor="#E6DCC8" />
+            </aapt:attr>
+        </path>
+        <path android:pathData="M11 14H34" android:strokeColor="#2B2621" android:strokeWidth="1.35" android:strokeLineCap="round" android:strokeLineJoin="miter" />
+    </group>
+</vector>

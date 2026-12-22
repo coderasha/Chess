@@ -1,12 +1,17 @@
 package com.chessking.app.chess
 
-/** A position in which the side to move can force checkmate in [moves] moves. */
-data class MatePuzzle(val moves: Int, val fen: String) {
+/**
+ * A position in which the side to move can force checkmate in [moves] moves.
+ * [firstMove] is one way to begin, and [difficulty] is the puzzle's rating on
+ * Lichess, earned from how many people solved it there.
+ */
+data class MatePuzzle(val moves: Int, val fen: String, val firstMove: Move, val difficulty: Int) {
     val start: GameState by lazy { GameState.fromFen(fen) }
 
     companion object {
-        /** Reads one line of `puzzles.txt`: moves, position, and the first move found by the generator. */
-        fun parse(line: String): MatePuzzle = line.split('|').let { MatePuzzle(it[0].toInt(), it[1]) }
+        /** Reads one line of `puzzles.txt`, which is sorted from easiest to hardest. */
+        fun parse(line: String): MatePuzzle =
+            line.split('|').let { MatePuzzle(it[0].toInt(), it[1], parseMove(it[2]), it[3].toInt()) }
     }
 }
 
@@ -25,11 +30,24 @@ object MateSolver {
         if (replies.isEmpty()) return ChessRules.isInCheck(next, next.sideToMove)
         return replies.all { reply ->
             val position = ChessRules.peek(next, reply)
-            ChessRules.legalMoves(position).any { forcesMate(position, it, moves - 1) }
+            // Checks are tried first because they usually work, which keeps mate in 3 quick.
+            ChessRules.legalMoves(position)
+                .sortedByDescending { givesCheck(position, it) }
+                .any { forcesMate(position, it, moves - 1) }
         }
     }
 
-    /** The defence that leaves the fewest ways to finish. */
+    private fun givesCheck(state: GameState, move: Move): Boolean {
+        val next = ChessRules.peek(state, move)
+        return ChessRules.isInCheck(next, next.sideToMove)
+    }
+
+    /** The defence that lasts longest, and then the one leaving the fewest ways to finish. */
     fun bestDefence(state: GameState, moves: Int): Move =
-        ChessRules.legalMoves(state).minBy { winningMoves(ChessRules.peek(state, it), moves).size }
+        ChessRules.legalMoves(state).minWith(
+            compareBy(
+                { moves > 1 && winningMoves(ChessRules.peek(state, it), moves - 1).isNotEmpty() },
+                { winningMoves(ChessRules.peek(state, it), moves).size },
+            ),
+        )
 }

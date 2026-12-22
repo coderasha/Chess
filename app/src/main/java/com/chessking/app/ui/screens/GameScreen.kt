@@ -57,6 +57,7 @@ import com.chessking.app.chess.ChessRules
 import com.chessking.app.chess.Color as PieceColor
 import com.chessking.app.chess.GameEnd
 import com.chessking.app.chess.GameOutcome
+import com.chessking.app.chess.Piece
 import com.chessking.app.chess.PieceType
 import com.chessking.app.data.GameMode
 import com.chessking.app.data.ViewMode
@@ -70,6 +71,7 @@ import com.chessking.app.ui.components.countryName
 import com.chessking.app.ui.components.formatRating
 import com.chessking.app.ui.components.PanelBorder
 import com.chessking.app.ui.components.PanelColor
+import com.chessking.app.ui.components.PieceImage
 import com.chessking.app.ui.components.TokenAmount
 import com.chessking.app.ui.components.TokenIcon
 import com.chessking.app.ui.components.formatTokenChange
@@ -85,6 +87,9 @@ import com.chessking.app.ui.theme.SurfaceRaised
 import com.chessking.app.viewmodel.GameUiState
 import com.chessking.app.viewmodel.GameViewModel
 import com.chessking.app.viewmodel.OnlinePhase
+
+/** Mid-tone behind single pieces, so both colors stand out. */
+private val PieceTile = Color(0xFF7C9185)
 
 @Composable
 fun GameScreen(
@@ -222,7 +227,7 @@ fun GameScreen(
 @Composable
 private fun GameDialogs(state: GameUiState, viewModel: GameViewModel) {
     if (state.pendingPromotion.isNotEmpty()) {
-        PromotionDialog(viewModel::choosePromotion, viewModel::dismissPromotion)
+        PromotionDialog(state.game.sideToMove, viewModel::choosePromotion, viewModel::dismissPromotion)
     } else if (state.drawOfferReceived && state.outcome == null) {
         Question(
             title = "${state.opponentName} offers a draw",
@@ -243,24 +248,22 @@ private fun GameDialogs(state: GameUiState, viewModel: GameViewModel) {
 }
 
 @Composable
-fun PromotionDialog(onChoose: (PieceType) -> Unit, onDismiss: () -> Unit) {
+fun PromotionDialog(color: PieceColor, onChoose: (PieceType) -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = SurfaceRaised,
         title = { Text("Promote your pawn", color = Ivory) },
         text = {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                listOf(
-                    PieceType.QUEEN to "♛", PieceType.ROOK to "♜", PieceType.BISHOP to "♝", PieceType.KNIGHT to "♞",
-                ).forEach { (type, glyph) ->
-                    Text(
-                        glyph,
+                listOf(PieceType.QUEEN, PieceType.ROOK, PieceType.BISHOP, PieceType.KNIGHT).forEach { type ->
+                    PieceImage(
+                        Piece(color, type),
                         Modifier.clip(RoundedCornerShape(12.dp))
+                            .background(PieceTile)
                             .clickable(role = Role.Button) { onChoose(type) }
-                            .semantics { contentDescription = type.name.lowercase() }
-                            .padding(10.dp),
-                        fontSize = 40.sp,
-                        color = GoldLight,
+                            .padding(6.dp)
+                            .size(48.dp),
+                        contentDescription = type.name.lowercase(),
                     )
                 }
             }
@@ -296,11 +299,11 @@ private fun PlayerBar(state: GameUiState, color: PieceColor, player: UserProfile
     val low = active && millis != null && millis < 20_000
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(
-            Modifier.size(40.dp).background(PanelColor, CircleShape)
-                .border(1.5.dp, if (active) GoldLight else PanelBorder, CircleShape),
+            Modifier.size(42.dp).background(PieceTile, CircleShape)
+                .border(2.dp, if (active) GoldLight else PanelBorder, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            Text(if (color == PieceColor.WHITE) "♔" else "♚", color = GoldLight, fontSize = 23.sp)
+            PieceImage(Piece(color, PieceType.KING), Modifier.size(31.dp))
         }
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {

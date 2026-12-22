@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Based on the chess pieces by Colin M.L. Burnett, BSD licence. See assets/licenses.txt. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="45dp" android:height="45dp" android:viewportWidth="43" android:viewportHeight="43">
+    <group android:translateX="-1" android:translateY="-1">
+        <path android:pathData="M9 36C12.39 35.03 19.11 36.43 22.5 34C25.89 36.43 32.61 35.03 36 36C36 36 37.65 36.54 39 38C38.32 38.97 37.35 38.99 36 38.5C32.61 37.53 25.89 38.96 22.5 37.5C19.11 38.96 12.39 37.53 9 38.5C7.65 38.99 6.68 38.97 6 38C7.35 36.06 9 36 9 36Z" android:strokeColor="#2B2621" android:strokeWidth="1.35" android:strokeLineCap="butt" android:strokeLineJoin="round">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="linear" android:startX="14" android:startY="7" android:endX="26" android:endY="40" android:startColor="#FFFFFF" android:endColor="#E6DCC8" />
+            </aapt:attr>
+        </path>
+        <path android:pathData="M15 32C17.5 34.5 27.5 34.5 30 32C30.5 30.5 30 30 30 30C30 27.5 27.5 26 27.5 26C33 24.5 33.5 14.5 22.5 10.5C11.5 14.5 12 24.5 17.5 26C17.5 26 15 27.5 15 30C15 30 14.5 30.5 15 32Z" android:strokeColor="#2B2621" android:strokeWidth="1.35" android:strokeLineCap="butt" android:strokeLineJoin="round">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="linear" android:startX="14" android:startY="7" android:endX="26" android:endY="40" android:startColor="#FFFFFF" android:endColor="#E6DCC8" />
+            </aapt:attr>
+        </path>
+        <path android:pathData="M25 8A2.5 2.5 0 1 1 20 8A2.5 2.5 0 1 1 25 8Z" android:strokeColor="#2B2621" android:strokeWidth="1.35" android:strokeLineCap="butt" android:strokeLineJoin="round">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="linear" android:startX="14" android:startY="7" android:endX="26" android:endY="40" android:startColor="#FFFFFF" android:endColor="#E6DCC8" />
+            </aapt:attr>
+        </path>
+        <path android:pathData="M17.5 26H27.5M15 30H30M22.5 15.5V20.5M20 18H25" android:strokeColor="#2B2621" android:strokeWidth="1.35" android:strokeLineCap="round" android:strokeLineJoin="miter" />
+    </group>
+</vector>

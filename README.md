@@ -10,7 +10,7 @@ A premium native Android chess app built with Kotlin and Jetpack Compose.
 - Glicko ratings, with opponents matched by rating and the search widening while a player waits
 - Country flags, rating and token leaderboards, move-by-move review of finished games
 - Account recovery with a one-time code, so no email service is needed
-- 120 checkmate puzzles that work offline and accept every correct solution
+- 50 checkmate puzzles, ordered from easiest to hardest, that work offline and accept every correct solution. They come from the [Lichess puzzle database](https://database.lichess.org/#puzzles) (CC0) and are ordered by their rating there
 - Unfinished offline games are saved and can be continued; sounds and vibration can be turned off
 - Match history, and rejoining a match after losing the connection
 - Complete legal move validation: check, checkmate, stalemate, castling, en passant, and promotion

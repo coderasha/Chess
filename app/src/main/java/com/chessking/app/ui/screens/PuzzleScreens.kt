@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
@@ -54,12 +55,17 @@ import com.chessking.app.viewmodel.PuzzlePhase
 import com.chessking.app.viewmodel.PuzzleUiState
 import com.chessking.app.viewmodel.PuzzleViewModel
 
+private const val COLUMNS = 5
+
 @Composable
 fun PuzzleListScreen(state: PuzzleUiState, onOpen: (Int) -> Unit, onBack: () -> Unit) {
     val solvedCount = state.puzzles.count { it.fen in state.solved }
+    // Opens near the current puzzle, with a few rows above it. Each section heading is an item too.
+    val currentItem = state.index + (state.current?.moves ?: 0)
+    val grid = rememberLazyGridState(initialFirstVisibleItemIndex = (currentItem - 3 * COLUMNS).coerceAtLeast(0))
     Column(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 16.dp)) {
         ScreenHeader("Checkmate puzzles", onBack = onBack)
-        Text("$solvedCount of ${state.puzzles.size} solved", color = Muted, fontSize = 14.sp)
+        Text("$solvedCount of ${state.puzzles.size} solved. Puzzle 1 is the easiest, ${state.puzzles.size} the hardest.", color = Muted, fontSize = 14.sp)
         Spacer(Modifier.height(8.dp))
         LinearProgressIndicator(
             progress = { if (state.puzzles.isEmpty()) 0f else solvedCount / state.puzzles.size.toFloat() },
@@ -69,7 +75,8 @@ fun PuzzleListScreen(state: PuzzleUiState, onOpen: (Int) -> Unit, onBack: () -> 
             drawStopIndicator = {},
         )
         LazyVerticalGrid(
-            GridCells.Fixed(6),
+            GridCells.Fixed(COLUMNS),
+            state = grid,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -85,13 +92,13 @@ fun PuzzleListScreen(state: PuzzleUiState, onOpen: (Int) -> Unit, onBack: () -> 
                 }
                 items(indices) { index ->
                     val solved = state.puzzles[index].fen in state.solved
-                    val number = index - indices.first() + 1
+                    val number = index + 1
                     Box(
                         Modifier.aspectRatio(1f).clip(RoundedCornerShape(12.dp))
                             .background(if (solved) Gold.copy(alpha = 0.22f) else PanelColor)
                             .border(1.dp, if (solved) Gold else Color.White.copy(alpha = 0.08f), RoundedCornerShape(12.dp))
                             .clickable { onOpen(index) }
-                            .semantics { contentDescription = "Mate in $moves, puzzle $number" + if (solved) ", solved" else "" },
+                            .semantics { contentDescription = "Puzzle $number, mate in $moves" + if (solved) ", solved" else "" },
                         contentAlignment = Alignment.Center,
                     ) {
                         Text("$number", color = if (solved) GoldLight else Ivory, fontSize = 16.sp, fontWeight = FontWeight.Bold)
@@ -116,14 +123,13 @@ fun PuzzleScreen(
 ) {
     val puzzle = state.current ?: return
     val attacker = puzzle.start.sideToMove
-    val number = state.index - state.puzzles.indexOfFirst { it.moves == puzzle.moves } + 1
     MoveFeedback(state.game, sounds, soundOn)
 
     Column(
         Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        ScreenHeader("Puzzle $number", onBack = onBack) { SoundToggle(soundOn, onSound) }
+        ScreenHeader("Puzzle ${state.index + 1} of ${state.puzzles.size}", onBack = onBack) { SoundToggle(soundOn, onSound) }
         Text(
             "${if (attacker == PieceColor.WHITE) "White" else "Black"} to move. Checkmate in ${puzzle.moves}.",
             Modifier.padding(vertical = 10.dp),
@@ -147,7 +153,11 @@ fun PuzzleScreen(
                 PuzzlePhase.WRONG -> "That lets the king escape. Try again."
                 PuzzlePhase.SOLVED -> "Checkmate. Well played."
                 else -> state.hint
-                    ?: if (state.movesLeft < puzzle.moves) "Good move. Now finish it." else "Any move that forces mate in time counts."
+                    ?: when (state.movesLeft) {
+                        puzzle.moves -> "Any move that forces mate in time counts."
+                        1 -> "Good move. Now finish it."
+                        else -> "Good move. Now checkmate in ${state.movesLeft}."
+                    }
             },
             Modifier.padding(16.dp),
             color = when (state.phase) {
@@ -174,5 +184,5 @@ fun PuzzleScreen(
         Spacer(Modifier.height(16.dp))
     }
 
-    if (state.pendingPromotion.isNotEmpty()) PromotionDialog(viewModel::choosePromotion, viewModel::dismissPromotion)
+    if (state.pendingPromotion.isNotEmpty()) PromotionDialog(attacker, viewModel::choosePromotion, viewModel::dismissPromotion)
 }

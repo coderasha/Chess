@@ -154,7 +154,7 @@ fun HomeScreen(
             ) { onOffline(GameMode.LOCAL) }
             ModeCard(
                 "Checkmate puzzles",
-                "Find the winning move, even offline",
+                "50 puzzles, from easy to expert",
                 R.drawable.art_setup,
                 Color(0xFF1B1F2B),
                 onPuzzles,

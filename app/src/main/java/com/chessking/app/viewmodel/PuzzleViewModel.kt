@@ -56,7 +56,10 @@ class PuzzleViewModel(application: Application) : AndroidViewModel(application) 
                 getApplication<Application>().assets.open("puzzles.txt").bufferedReader()
                     .useLines { lines -> lines.filter(String::isNotBlank).map(MatePuzzle::parse).toList() }
             }
-            _uiState.update { it.copy(puzzles = puzzles) }
+            _uiState.update { state ->
+                val firstUnsolved = puzzles.indexOfFirst { it.fen !in state.solved }
+                state.copy(puzzles = puzzles, index = firstUnsolved.coerceAtLeast(0))
+            }
         }
     }
 
@@ -103,13 +106,15 @@ class PuzzleViewModel(application: Application) : AndroidViewModel(application) 
         val ui = _uiState.value
         if (ui.phase != PuzzlePhase.YOUR_MOVE) return
         job = viewModelScope.launch {
-            val move = withContext(Dispatchers.Default) {
+            val puzzle = ui.current ?: return@launch
+            val move = if (ui.game == puzzle.start) puzzle.firstMove else withContext(Dispatchers.Default) {
                 MateSolver.winningMoves(ui.game, ui.movesLeft).firstOrNull()
             } ?: return@launch
             if (_uiState.value.game != ui.game) return@launch
             val piece = ui.game.board[move.from]!!.type.name.lowercase()
             val text = if (hintsUsed++ == 0) "Look at the $piece on ${squareName(move.from)}"
-            else "Play the $piece from ${squareName(move.from)} to ${squareName(move.to)}"
+            else "Play the $piece from ${squareName(move.from)} to ${squareName(move.to)}" +
+                move.promotion?.let { " and promote to a ${it.name.lowercase()}" }.orEmpty()
             select(move.from)
             _uiState.update { it.copy(hint = text) }
         }

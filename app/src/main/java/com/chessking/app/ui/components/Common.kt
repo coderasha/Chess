@@ -222,17 +222,20 @@ fun SelectPill(
     selected: Boolean,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    icon: (@Composable () -> Unit)? = null,
     onClick: () -> Unit,
 ) {
-    Box(
+    Row(
         modifier
             .height(48.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(if (selected) GoldBrush else Brush.horizontalGradient(listOf(Color(0xFF24242A), Color(0xFF1D1D22))))
             .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = 4.dp),
-        contentAlignment = Alignment.Center,
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
+        icon?.invoke()
         Text(
             text,
             color = if (selected) Ink else if (enabled) Ivory else Muted.copy(alpha = 0.45f),

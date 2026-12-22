@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Based on the chess pieces by Colin M.L. Burnett, BSD licence. See assets/licenses.txt. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="45dp" android:height="45dp" android:viewportWidth="43" android:viewportHeight="43">
+    <group android:translateX="-1" android:translateY="-1">
+        <path android:pathData="M22.5 9A4 4 0 0 0 19.28 15.38A6.48 6.48 0 0 0 18.41 26.03C15.41 27.09 11 31.58 11 39.5H34C34 31.58 29.59 27.09 26.59 26.03A6.46 6.46 0 0 0 25.72 15.38A4.01 4.01 0 0 0 22.5 9Z" android:strokeColor="#8CFFFFFF" android:strokeWidth="3" android:strokeLineJoin="round" android:strokeLineCap="round" />
+        <path android:pathData="M22.5 9A4 4 0 0 0 19.28 15.38A6.48 6.48 0 0 0 18.41 26.03C15.41 27.09 11 31.58 11 39.5H34C34 31.58 29.59 27.09 26.59 26.03A6.46 6.46 0 0 0 25.72 15.38A4.01 4.01 0 0 0 22.5 9Z" android:strokeColor="#0F1012" android:strokeWidth="1.35" android:strokeLineCap="round" android:strokeLineJoin="miter">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="linear" android:startX="14" android:startY="7" android:endX="26" android:endY="40" android:startColor="#62646C" android:endColor="#25262B" />
+            </aapt:attr>
+        </path>
+    </group>
+</vector>

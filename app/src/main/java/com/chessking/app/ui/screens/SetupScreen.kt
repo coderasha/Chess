@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -38,6 +39,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.chessking.app.R
 import com.chessking.app.chess.Color as PieceColor
+import com.chessking.app.chess.Piece
+import com.chessking.app.chess.PieceType
 import com.chessking.app.data.GameMode
 import com.chessking.app.data.TimeControl
 import com.chessking.app.data.ViewMode
@@ -48,6 +51,7 @@ import com.chessking.app.ui.components.MiniBoard
 import com.chessking.app.ui.components.Panel
 import com.chessking.app.ui.components.PanelBorder
 import com.chessking.app.ui.components.PanelColor
+import com.chessking.app.ui.components.PieceImage
 import com.chessking.app.ui.components.ScreenHeader
 import com.chessking.app.ui.components.SelectPill
 import com.chessking.app.ui.theme.Gold
@@ -118,8 +122,8 @@ fun SetupScreen(
                 if (mode == GameMode.COMPUTER) {
                     Panel(title = "Play as") {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SelectPill("♔  White", side == PieceColor.WHITE, Modifier.weight(1f)) { onSide(PieceColor.WHITE) }
-                            SelectPill("♚  Black", side == PieceColor.BLACK, Modifier.weight(1f)) { onSide(PieceColor.BLACK) }
+                            SelectPill("White", side == PieceColor.WHITE, Modifier.weight(1f), icon = { KingIcon(PieceColor.WHITE) }) { onSide(PieceColor.WHITE) }
+                            SelectPill("Black", side == PieceColor.BLACK, Modifier.weight(1f), icon = { KingIcon(PieceColor.BLACK) }) { onSide(PieceColor.BLACK) }
                         }
                     }
                 }
@@ -144,6 +148,10 @@ fun SetupScreen(
         }
     }
 }
+
+@Composable
+private fun KingIcon(color: PieceColor) =
+    PieceImage(Piece(color, PieceType.KING), Modifier.padding(end = 6.dp).size(32.dp))
 
 @Composable
 fun ViewModePicker(selected: ViewMode, onSelect: (ViewMode) -> Unit) {

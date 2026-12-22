@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Based on the chess pieces by Colin M.L. Burnett, BSD licence. See assets/licenses.txt. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="45dp" android:height="45dp" android:viewportWidth="43" android:viewportHeight="43">
+    <group android:translateX="-1" android:translateY="-1">
+        <path android:pathData="M8 12A2 2 0 1 1 4 12A2 2 0 1 1 8 12M24.5 7.5A2 2 0 1 1 20.5 7.5A2 2 0 1 1 24.5 7.5M41 12A2 2 0 1 1 37 12A2 2 0 1 1 41 12M16 8.5A2 2 0 1 1 12 8.5A2 2 0 1 1 16 8.5M33 9A2 2 0 1 1 29 9A2 2 0 1 1 33 9" android:strokeColor="#2B2621" android:strokeWidth="1.35" android:strokeLineCap="round" android:strokeLineJoin="round">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="linear" android:startX="14" android:startY="7" android:endX="26" android:endY="40" android:startColor="#FFFFFF" android:endColor="#E6DCC8" />
+            </aapt:attr>
+        </path>
+        <path android:pathData="M9 26C17.5 24.5 30 24.5 36 26L38 14L31 25V11L25.5 24.5L22.5 9.5L19.5 24.5L14 10.5V25L7 14Z" android:strokeColor="#2B2621" android:strokeWidth="1.35" android:strokeLineCap="butt" android:strokeLineJoin="round">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="linear" android:startX="14" android:startY="7" android:endX="26" android:endY="40" android:startColor="#FFFFFF" android:endColor="#E6DCC8" />
+            </aapt:attr>
+        </path>
+        <path android:pathData="M9 26C9 28 10.5 28 11.5 30C12.5 31.5 12.5 31 12 33.5C10.5 34.5 10.5 36 10.5 36C9 37.5 11 38.5 11 38.5C17.5 39.5 27.5 39.5 34 38.5C34 38.5 35.5 37.5 34 36C34 36 34.5 34.5 33 33.5C32.5 31 32.5 31.5 33.5 30C34.5 28 36 28 36 26C27.5 24.5 17.5 24.5 9 26Z" android:strokeColor="#2B2621" android:strokeWidth="1.35" android:strokeLineCap="butt" android:strokeLineJoin="round">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="linear" android:startX="14" android:startY="7" android:endX="26" android:endY="40" android:startColor="#FFFFFF" android:endColor="#E6DCC8" />
+            </aapt:attr>
+        </path>
+        <path android:pathData="M11.5 30C15 29 30 29 33.5 30M12 33.5C18 32.5 27 32.5 33 33.5" android:strokeColor="#2B2621" android:strokeWidth="1.35" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    </group>
+</vector>
