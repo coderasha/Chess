@@ -12,18 +12,26 @@ android {
         applicationId = "com.chessking.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
-        val serverUrl = providers.gradleProperty("CHESS_KING_SERVER_URL").orElse("").get()
-        buildConfigField("String", "ONLINE_SERVER_URL", "\"${serverUrl.replace("\"", "\\\"")}\"")
+        versionCode = 2
+        versionName = "2.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
     }
 
+    val serverUrl = providers.gradleProperty("CHESS_KING_SERVER_URL").orElse("").get()
+    fun quoted(value: String) = "\"${value.replace("\"", "\\\"")}\""
+
     buildTypes {
+        debug {
+            // Without a configured server, debug builds use one running on this
+            // computer, which the Android emulator reaches at 10.0.2.2.
+            buildConfigField("String", "ONLINE_SERVER_URL", quoted(serverUrl.ifBlank { "http://10.0.2.2:8080" }))
+        }
         release {
+            buildConfigField("String", "ONLINE_SERVER_URL", quoted(serverUrl))
             isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
@@ -49,6 +57,7 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("androidx.navigation:navigation-compose:2.8.6")

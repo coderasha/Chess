@@ -11,5 +11,6 @@ app/google-services.json
 *.jks
 *.keystore
 server/node_modules/
+server/data/
 .tools/
 .android-sdk/

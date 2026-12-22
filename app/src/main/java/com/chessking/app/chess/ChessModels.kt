@@ -36,6 +36,9 @@ enum class GameEnd {
     SEVENTY_FIVE_MOVE_RULE,
     FIVEFOLD_REPETITION,
     INSUFFICIENT_MATERIAL,
+    DRAW_AGREEMENT,
+    DISCONNECT,
+    ABORTED,
 }
 
 data class GameOutcome(

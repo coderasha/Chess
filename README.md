@@ -4,40 +4,50 @@ A premium native Android chess app built with Kotlin and Jetpack Compose.
 
 ## Included
 
+- Player accounts, each starting with 1,000 tokens
+- Online matches for a stake of 50 to 1,000 tokens, or free; the winner takes both stakes and a draw returns them
+- Leaderboard, match history, and rejoining a match after losing the connection
 - Complete legal move validation: check, checkmate, stalemate, castling, en passant, and promotion
-- Automatic fifty-move, threefold-repetition, and insufficient-material draws
+- Automatic and claimable draws, plus draw offers online
 - Ten computer levels using iterative-deepening alpha-beta search
-- 1, 2, 5, 10, 15, 30, and 60 minute clocks, plus unlimited play
-- Local two-player mode
-- Online matchmaking with authoritative server-side move validation and clocks
-- Ten free board skins
-- Dark premium interface designed for phones
+- Clocks from 1 minute to 1 hour, plus unlimited play
+- Local two-player mode, ten board themes, and 2D and 3D boards
 
-## Open the Android app
+## Run it locally
 
-1. Install Android Studio with JDK 17 and Android SDK 35.
-2. Open this repository.
-3. Let Android Studio sync the Gradle project.
-4. Run the `app` configuration on an Android 8.0+ device or emulator.
-
-To preconfigure online play, add this to `~/.gradle/gradle.properties`:
-
-```properties
-CHESS_KING_SERVER_URL=wss://your-chess-server.example.com
-```
-
-Players can also enter the server URL on the Online screen.
-
-## Run the multiplayer server
-
-The server requires Node.js 20+:
+The server needs Node.js 22.13 or newer:
 
 ```bash
 cd server
 npm install
-npm start
+npm start      # listens on :8080
+npm test       # runs the server tests
 ```
 
-Deploy `server/` to a Node host such as Render, Railway, Fly.io, or Cloud Run. The host must support WebSockets. Use `ws://10.0.2.2:8080` from an Android emulator when running the server on your development machine.
+Open the repository in Android Studio (JDK 17, Android SDK 35) and run the `app` configuration. Debug builds connect to `http://10.0.2.2:8080`, which is your computer as seen from the Android emulator. For a phone connected by USB, run `adb reverse tcp:8080 tcp:8080` and set the server URL below to `http://127.0.0.1:8080`.
 
-The service keeps active matches in memory. For a large production deployment, replace the in-memory queues with Redis and add persistent user accounts, ratings, moderation, and horizontal-session routing.
+## Release it
+
+1. Deploy `server/` with its `Dockerfile` to a host that supports WebSockets, HTTPS, and a persistent disk. **Mount the disk at `/data`**: it holds every account and balance. Back it up.
+2. Run exactly one instance. Live matches are held in memory and SQLite has one writer; more instances would need Redis and Postgres.
+3. Point the app at it in `~/.gradle/gradle.properties`, then build a signed release:
+
+```properties
+CHESS_KING_SERVER_URL=https://your-chess-server.example.com
+```
+
+| Server variable | Default | Purpose |
+| --- | --- | --- |
+| `PORT` | `8080` | Port to listen on |
+| `DATABASE_PATH` | `server/data/chess-king.db` (`/data/chess-king.db` in Docker) | SQLite file |
+| `TRUST_PROXY` | `false` | Set to `true` behind a host's load balancer, so rate limits use the player's address |
+
+## How tokens work
+
+The server alone decides results and moves tokens; the app only sends moves. When two players are paired, both stakes are taken in one database transaction. When the match ends, it is settled in another, exactly once. Every change has a row in the `ledger` table, so a balance always equals the sum of its rows.
+
+- A player who disconnects has 60 seconds to return, with their clock running, before forfeiting.
+- If someone drops out before both players have moved, the match is cancelled and stakes are returned.
+- If the server stops or crashes, live matches are cancelled and stakes are returned.
+
+The starting amount and the stakes are set in `server/src/store.js`; the app's copies are in `ApiClient.kt`.
