@@ -111,6 +111,38 @@ class ChessRulesTest {
         assertNull(ChessRules.outcome(state))
     }
 
+    @Test
+    fun kingCannotBeCaptured() {
+        val board = MutableList<Piece?>(64) { null }
+        board[parseSquare("a1")] = Piece(Color.WHITE, PieceType.KING)
+        board[parseSquare("e2")] = Piece(Color.WHITE, PieceType.ROOK)
+        board[parseSquare("e8")] = Piece(Color.BLACK, PieceType.KING)
+        val state = GameState(board, whiteCastleKing = false, whiteCastleQueen = false,
+            blackCastleKing = false, blackCastleQueen = false)
+
+        assertFalse(ChessRules.legalMovesFrom(state, parseSquare("e2"))
+            .any { it.to == parseSquare("e8") })
+    }
+
+    @Test
+    fun threefoldIsClaimableButNotAutomatic() {
+        val state = GameState.initial()
+        val repeated = state.copy(positionHistory = List(3) { state.positionKey() })
+
+        assertTrue(ChessRules.canClaimThreefoldRepetition(repeated))
+        assertNull(ChessRules.outcome(repeated))
+        assertEquals(
+            GameEnd.FIVEFOLD_REPETITION,
+            ChessRules.outcome(repeated.copy(positionHistory = List(5) { state.positionKey() }))?.reason,
+        )
+    }
+
+    @Test
+    fun sanIsRecordedForMoves() {
+        val state = ChessRules.applyMove(GameState.initial(), Move(parseSquare("e2"), parseSquare("e4")))
+        assertEquals("e4", state.sanHistory.single())
+    }
+
     private fun play(state: GameState, notation: String): GameState {
         val from = parseSquare(notation.substring(0, 2))
         val to = parseSquare(notation.substring(2, 4))

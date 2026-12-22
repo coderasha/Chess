@@ -130,6 +130,7 @@ fun ChessKingApp(
     onPromote: (PieceType) -> Unit,
     onDismissPromotion: () -> Unit,
     onResign: () -> Unit,
+    onClaimDraw: () -> Unit,
     onUndo: () -> Unit,
     onHint: () -> Unit,
     onAnalysis: () -> Unit,
@@ -201,6 +202,7 @@ fun ChessKingApp(
                 onPromote = onPromote,
                 onDismissPromotion = onDismissPromotion,
                 onResign = onResign,
+                onClaimDraw = onClaimDraw,
                 onUndo = onUndo,
                 onHint = onHint,
                 onAnalysis = onAnalysis,
@@ -403,7 +405,9 @@ private fun SetupScreen(
         )
 
         val timeX = floatArrayOf(0.0905f, 0.3012f, 0.5155f, 0.7321f)
-        val timeY = floatArrayOf(0.3920f, 0.4409f)
+        // Keep the custom artwork layout in sync with the available presets.
+        // Increment controls add a third row.
+        val timeY = floatArrayOf(0.3920f, 0.4409f, 0.4898f)
         val showTimeChrome = time != TimeControl.RAPID_10
         TimeControl.entries.forEachIndexed { index, control ->
             val column = index % 4
@@ -779,6 +783,7 @@ private fun GameScreen(
     onPromote: (PieceType) -> Unit,
     onDismissPromotion: () -> Unit,
     onResign: () -> Unit,
+    onClaimDraw: () -> Unit,
     onUndo: () -> Unit,
     onHint: () -> Unit,
     onAnalysis: () -> Unit,
@@ -797,6 +802,7 @@ private fun GameScreen(
         onPromote = onPromote,
         onDismissPromotion = onDismissPromotion,
         onResign = onResign,
+        onClaimDraw = onClaimDraw,
         onNewGame = onNewGame,
         onUndo = onUndo,
         onHint = onHint,
@@ -988,6 +994,7 @@ private fun RoyalGameScreen(
     onPromote: (PieceType) -> Unit,
     onDismissPromotion: () -> Unit,
     onResign: () -> Unit,
+    onClaimDraw: () -> Unit,
     onNewGame: () -> Unit,
     onUndo: () -> Unit,
     onHint: () -> Unit,
@@ -1068,6 +1075,8 @@ private fun RoyalGameScreen(
             Text(status, modifier = Modifier.height(24.dp).padding(top = 5.dp), color = if (state.outcome != null) GoldLight else Muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
             Row(Modifier.fillMaxWidth().height(39.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 RoyalAction("⚑  Resign", false, Modifier.weight(1f), enabled = state.outcome == null, onClick = onResign)
+                RoyalAction("Draw", false, Modifier.weight(1f), enabled = state.outcome == null &&
+                    (ChessRules.canClaimThreefoldRepetition(state.game) || ChessRules.canClaimFiftyMoveRule(state.game)), onClick = onClaimDraw)
                 RoyalAction("▶  New Game", true, Modifier.weight(1f), onClick = onNewGame)
             }
             Spacer(Modifier.height(5.dp))
@@ -1077,6 +1086,58 @@ private fun RoyalGameScreen(
                 RoyalTool("♧", "Hint", onHint, state.outcome == null)
                 Box(Modifier.width(1.dp).height(27.dp).background(Gold.copy(alpha = 0.18f)))
                 RoyalTool("▥", "Analysis", onAnalysis, state.outcome == null)
+            }
+        }
+        state.outcome?.let { outcome ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0xB8090A09)),
+            )
+            Card(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .fillMaxWidth()
+                    .padding(horizontal = 28.dp),
+                shape = RoundedCornerShape(28.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF211B12)),
+                border = BorderStroke(1.dp, Gold.copy(alpha = 0.9f)),
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 26.dp, vertical = 28.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text("♛", color = Gold, fontSize = 46.sp)
+                    Text(
+                        resultHeading(outcome),
+                        color = Ivory,
+                        fontFamily = FontFamily.Serif,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 28.sp,
+                        textAlign = TextAlign.Center,
+                    )
+                    Text(
+                        outcomeText(outcome),
+                        color = GoldLight,
+                        fontSize = 14.sp,
+                        textAlign = TextAlign.Center,
+                    )
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(Gold.copy(alpha = 0.35f)))
+                    Text(
+                        "A royal contest comes to its close.",
+                        color = Muted,
+                        fontSize = 12.sp,
+                        textAlign = TextAlign.Center,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Button(
+                        onClick = onNewGame,
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Ink),
+                    ) { Text("Play Again", fontWeight = FontWeight.Bold) }
+                    TextButton(onClick = onBack) { Text("Return Home", color = GoldLight) }
+                }
             }
         }
     }
@@ -1508,11 +1569,21 @@ private fun formatClock(millis: Long?): String {
 private fun outcomeText(outcome: GameOutcome): String = when (outcome.reason) {
     GameEnd.CHECKMATE -> "Checkmate · ${outcome.winner?.name?.lowercase()?.replaceFirstChar { it.uppercase() }} wins"
     GameEnd.TIMEOUT -> "Time · ${outcome.winner?.name?.lowercase()?.replaceFirstChar { it.uppercase() }} wins"
+    GameEnd.TIMEOUT_DRAW -> "Draw · insufficient mating material"
     GameEnd.RESIGNATION -> "Resignation · ${outcome.winner?.name?.lowercase()?.replaceFirstChar { it.uppercase() }} wins"
     GameEnd.STALEMATE -> "Draw by stalemate"
     GameEnd.FIFTY_MOVE_RULE -> "Draw by fifty-move rule"
     GameEnd.THREEFOLD_REPETITION -> "Draw by repetition"
+    GameEnd.SEVENTY_FIVE_MOVE_RULE -> "Draw by seventy-five-move rule"
+    GameEnd.FIVEFOLD_REPETITION -> "Draw by fivefold repetition"
     GameEnd.INSUFFICIENT_MATERIAL -> "Draw by insufficient material"
+}
+
+private fun resultHeading(outcome: GameOutcome): String = when (outcome.reason) {
+    GameEnd.CHECKMATE -> "Checkmate"
+    GameEnd.TIMEOUT -> "Time's Up"
+    GameEnd.RESIGNATION -> "Game Resigned"
+    else -> "Draw"
 }
 
 @Composable

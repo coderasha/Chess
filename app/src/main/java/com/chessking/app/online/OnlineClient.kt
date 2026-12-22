@@ -62,6 +62,7 @@ class OnlineClient {
     fun connect(
         serverUrl: String,
         timeMs: Long,
+        incrementMs: Long = 0,
         onEvent: (OnlineEvent) -> Unit,
     ) {
         disconnect()
@@ -81,6 +82,7 @@ class OnlineClient {
                         .put("type", "join")
                         .put("playerId", playerId)
                         .put("timeMs", timeMs)
+                        .put("incrementMs", incrementMs)
                         .toString(),
                 )
                 onEvent(OnlineEvent.Waiting)
@@ -115,6 +117,11 @@ class OnlineClient {
     fun resign() {
         val id = gameId ?: return
         socket?.send(JSONObject().put("type", "resign").put("gameId", id).toString())
+    }
+
+    fun claimDraw() {
+        val id = gameId ?: return
+        socket?.send(JSONObject().put("type", "claim_draw").put("gameId", id).toString())
     }
 
     fun disconnect() {

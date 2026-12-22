@@ -85,7 +85,7 @@ class GameViewModel : ViewModel() {
             onlineStatus = "Connecting…",
             viewMode = viewMode,
         )
-        onlineClient.connect(serverUrl.trim(), duration, ::handleOnlineEvent)
+        onlineClient.connect(serverUrl.trim(), duration, timeControl.incrementMillis, ::handleOnlineEvent)
     }
 
     fun tapSquare(square: Int) {
@@ -151,6 +151,22 @@ class GameViewModel : ViewModel() {
         }
     }
 
+    fun claimDraw() {
+        val ui = _uiState.value
+        if (ui.outcome != null) return
+        if (ui.config.mode == GameMode.ONLINE) {
+            onlineClient.claimDraw()
+            return
+        }
+        val reason = when {
+            ChessRules.canClaimThreefoldRepetition(ui.game) -> GameEnd.THREEFOLD_REPETITION
+            ChessRules.canClaimFiftyMoveRule(ui.game) -> GameEnd.FIFTY_MOVE_RULE
+            else -> return
+        }
+        _uiState.update { it.copy(outcome = GameOutcome(reason), selectedSquare = null, legalTargets = emptySet()) }
+        clockJob?.cancel()
+    }
+
     fun undoLastMove() {
         val ui = _uiState.value
         if (ui.config.mode == GameMode.ONLINE || previousPositions.isEmpty() || ui.pendingPromotion.isNotEmpty()) return
@@ -210,9 +226,18 @@ class GameViewModel : ViewModel() {
         val current = _uiState.value
         if (current.config.mode != GameMode.ONLINE) previousPositions += current.game
         val next = ChessRules.applyMove(current.game, move)
+        val increment = if (current.config.mode == GameMode.ONLINE) 0L else current.config.timeControl.incrementMillis
         _uiState.update {
+            val whiteTime = if (current.game.sideToMove == Color.WHITE && it.whiteTimeMs != null) {
+                it.whiteTimeMs + increment
+            } else it.whiteTimeMs
+            val blackTime = if (current.game.sideToMove == Color.BLACK && it.blackTimeMs != null) {
+                it.blackTimeMs + increment
+            } else it.blackTimeMs
             it.copy(
                 game = next,
+                whiteTimeMs = whiteTime,
+                blackTimeMs = blackTime,
                 selectedSquare = null,
                 legalTargets = emptySet(),
                 pendingPromotion = emptyList(),
@@ -261,7 +286,7 @@ class GameViewModel : ViewModel() {
                         if (remaining <= 0) {
                             ui.copy(
                                 whiteTimeMs = 0,
-                                outcome = GameOutcome(GameEnd.TIMEOUT, Color.BLACK),
+                                outcome = timeoutOutcome(ui.game, Color.BLACK),
                             )
                         } else ui.copy(whiteTimeMs = remaining)
                     } else {
@@ -269,7 +294,7 @@ class GameViewModel : ViewModel() {
                         if (remaining <= 0) {
                             ui.copy(
                                 blackTimeMs = 0,
-                                outcome = GameOutcome(GameEnd.TIMEOUT, Color.WHITE),
+                                outcome = timeoutOutcome(ui.game, Color.WHITE),
                             )
                         } else ui.copy(blackTimeMs = remaining)
                     }
@@ -282,6 +307,10 @@ class GameViewModel : ViewModel() {
     private fun clearSelection() {
         _uiState.update { it.copy(selectedSquare = null, legalTargets = emptySet()) }
     }
+
+    private fun timeoutOutcome(position: GameState, opponent: Color): GameOutcome =
+        if (ChessRules.isDeadPosition(position)) GameOutcome(GameEnd.TIMEOUT_DRAW)
+        else GameOutcome(GameEnd.TIMEOUT, opponent)
 
     private fun handleOnlineEvent(event: OnlineEvent) {
         when (event) {

@@ -25,10 +25,12 @@ data class ViewChangeRequest(
     val expiresAtMs: Long,
 )
 
-enum class TimeControl(val label: String, val millis: Long?) {
+enum class TimeControl(val label: String, val millis: Long?, val incrementMillis: Long = 0) {
     BULLET_1("1 min", 60_000),
     BULLET_2("2 min", 120_000),
+    BLITZ_3_2("3 | 2", 180_000, 2_000),
     BLITZ_5("5 min", 300_000),
+    BLITZ_5_3("5 | 3", 300_000, 3_000),
     RAPID_10("10 min", 600_000),
     RAPID_15("15 min", 900_000),
     CLASSICAL_30("30 min", 1_800_000),

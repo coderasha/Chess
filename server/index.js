@@ -40,8 +40,8 @@ function updateActiveClock(game) {
   game.lastMoveAt = now;
 }
 
-function pair(client, timeMs) {
-  const key = String(timeMs);
+function pair(client, timeMs, incrementMs) {
+  const key = `${timeMs}:${incrementMs}`;
   const waiting = queues.get(key);
   if (waiting === client) {
     send(client, { type: "waiting" });
@@ -64,12 +64,16 @@ function pair(client, timeMs) {
     black: waitingIsWhite ? client : waiting,
     whiteTimeMs: timeMs,
     blackTimeMs: timeMs,
+    incrementMs,
+    halfmoveClock: 0,
+    positionCounts: new Map(),
     lastMoveAt: Date.now(),
     finished: false,
   };
   game.white.gameId = game.id;
   game.black.gameId = game.id;
   games.set(game.id, game);
+  game.positionCounts.set(game.chess.fen().split(" ").slice(0, 4).join(" "), 1);
 
   send(game.white, {
     type: "matched",
@@ -77,6 +81,7 @@ function pair(client, timeMs) {
     color: "white",
     whiteTimeMs: game.whiteTimeMs,
     blackTimeMs: game.blackTimeMs,
+    incrementMs: game.incrementMs,
   });
   send(game.black, {
     type: "matched",
@@ -84,6 +89,7 @@ function pair(client, timeMs) {
     color: "black",
     whiteTimeMs: game.whiteTimeMs,
     blackTimeMs: game.blackTimeMs,
+    incrementMs: game.incrementMs,
   });
 }
 
@@ -118,6 +124,13 @@ function handleMove(client, payload) {
     return;
   }
 
+  if (result.color === "w") game.whiteTimeMs += game.incrementMs;
+  else game.blackTimeMs += game.incrementMs;
+  game.halfmoveClock = result.piece === "p" || result.captured ? 0 : game.halfmoveClock + 1;
+  const positionKey = game.chess.fen().split(" ").slice(0, 4).join(" ");
+  const repeats = (game.positionCounts.get(positionKey) || 0) + 1;
+  game.positionCounts.set(positionKey, repeats);
+
   const opponent = client === game.white ? game.black : game.white;
   send(client, {
     type: "accepted",
@@ -135,12 +148,12 @@ function handleMove(client, payload) {
     finish(game, result.color === "w" ? "white" : "black", "checkmate");
   } else if (game.chess.isStalemate()) {
     finish(game, null, "stalemate");
-  } else if (game.chess.isThreefoldRepetition()) {
-    finish(game, null, "threefold repetition");
+  } else if (repeats >= 5) {
+    finish(game, null, "fivefold repetition");
   } else if (game.chess.isInsufficientMaterial()) {
     finish(game, null, "insufficient material");
-  } else if (game.chess.isDrawByFiftyMoves()) {
-    finish(game, null, "fifty-move rule");
+  } else if (game.halfmoveClock >= 150) {
+    finish(game, null, "seventy-five-move rule");
   }
 }
 
@@ -245,7 +258,8 @@ wss.on("connection", (ws) => {
       }
       client.playerId = String(payload.playerId || randomUUID());
       const timeMs = Math.max(60_000, Math.min(Number(payload.timeMs) || 600_000, 3_600_000));
-      pair(client, timeMs);
+      const incrementMs = Math.max(0, Math.min(Number(payload.incrementMs) || 0, 60_000));
+      pair(client, timeMs, incrementMs);
     } else if (payload.type === "move") {
       handleMove(client, payload);
     } else if (payload.type === "resign") {
@@ -253,6 +267,12 @@ wss.on("connection", (ws) => {
       if (game && client.gameId === game.id) {
         finish(game, client === game.white ? "black" : "white", "resignation");
       }
+    } else if (payload.type === "claim_draw") {
+      const game = games.get(payload.gameId);
+      if (!game || client.gameId !== game.id) return;
+      if (game.chess.isThreefoldRepetition()) finish(game, null, "threefold repetition");
+      else if (game.chess.isDrawByFiftyMoves()) finish(game, null, "fifty-move rule");
+      else send(client, { type: "error", message: "This draw cannot be claimed" });
     } else if (payload.type === "view_change_request") {
       requestViewChange(client, payload);
     } else if (payload.type === "view_change_response") {

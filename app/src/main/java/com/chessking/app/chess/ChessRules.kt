@@ -34,15 +34,24 @@ object ChessRules {
                 GameOutcome(GameEnd.STALEMATE)
             }
         }
-        if (state.halfmoveClock >= 100) return GameOutcome(GameEnd.FIFTY_MOVE_RULE)
-        if (state.positionHistory.count { it == state.positionKey() } >= 3) {
-            return GameOutcome(GameEnd.THREEFOLD_REPETITION)
+        // These are automatic draws.  Threefold/50-move draws remain claims.
+        if (state.halfmoveClock >= 150) return GameOutcome(GameEnd.SEVENTY_FIVE_MOVE_RULE)
+        if (state.positionHistory.count { it == state.positionKey() } >= 5) {
+            return GameOutcome(GameEnd.FIVEFOLD_REPETITION)
         }
         if (hasInsufficientMaterial(state)) {
             return GameOutcome(GameEnd.INSUFFICIENT_MATERIAL)
         }
         return null
     }
+
+    fun canClaimThreefoldRepetition(state: GameState): Boolean =
+        state.positionHistory.count { it == state.positionKey() } >= 3
+
+    fun canClaimFiftyMoveRule(state: GameState): Boolean = state.halfmoveClock >= 100
+
+    /** True only for positions in which no legal sequence can produce mate. */
+    fun isDeadPosition(state: GameState): Boolean = hasInsufficientMaterial(state)
 
     fun isSquareAttacked(state: GameState, target: Int, byColor: Color): Boolean {
         val targetFile = fileOf(target)
@@ -157,7 +166,7 @@ object ChessRules {
                 if (captureFile !in 0..7) continue
                 val to = square(captureFile, oneRank)
                 val target = state.board[to]
-                if ((target != null && target.color != color) || state.enPassantSquare == to) {
+                if ((target != null && target.color != color && target.type != PieceType.KING) || state.enPassantSquare == to) {
                     addPawnMove(from, to, oneRank == promotionRank, moves)
                 }
             }
@@ -185,7 +194,9 @@ object ChessRules {
             val rank = rankOf(from) + dr
             if (file in 0..7 && rank in 0..7) {
                 val to = square(file, rank)
-                if (state.board[to]?.color != piece.color) moves += Move(from, to)
+                if (state.board[to]?.let { it.color != piece.color && it.type != PieceType.KING } != false) {
+                    moves += Move(from, to)
+                }
             }
         }
     }
@@ -206,7 +217,7 @@ object ChessRules {
                 if (target == null) {
                     moves += Move(from, to)
                 } else {
-                    if (target.color != piece.color) moves += Move(from, to)
+                    if (target.color != piece.color && target.type != PieceType.KING) moves += Move(from, to)
                     break
                 }
                 file += df
@@ -291,6 +302,7 @@ object ChessRules {
         ) (move.from + move.to) / 2 else null
         val isCapture = captured != null ||
             (moving.type == PieceType.PAWN && move.to == state.enPassantSquare)
+        val san = if (recordHistory) san(state, move) else null
         var next = state.copy(
             board = board,
             sideToMove = state.sideToMove.opposite(),
@@ -302,9 +314,44 @@ object ChessRules {
             halfmoveClock = if (moving.type == PieceType.PAWN || isCapture) 0 else state.halfmoveClock + 1,
             fullmoveNumber = state.fullmoveNumber + if (moving.color == Color.BLACK) 1 else 0,
             moveHistory = if (recordHistory) state.moveHistory + move else state.moveHistory,
+            sanHistory = if (san != null) state.sanHistory + san else state.sanHistory,
         )
-        if (recordHistory) next = next.copy(positionHistory = state.positionHistory + next.positionKey())
+        if (recordHistory) {
+            next = next.copy(positionHistory = state.positionHistory + next.positionKey())
+            val suffix = when {
+                legalMoves(next).isEmpty() && isInCheck(next, next.sideToMove) -> "#"
+                isInCheck(next, next.sideToMove) -> "+"
+                else -> ""
+            }
+            next = next.copy(sanHistory = next.sanHistory.dropLast(1) + (san!! + suffix))
+        }
         return next
+    }
+
+    private fun san(state: GameState, move: Move): String {
+        val piece = state.board[move.from]!!
+        if (piece.type == PieceType.KING && abs(fileOf(move.to) - fileOf(move.from)) == 2) {
+            return if (fileOf(move.to) == 6) "O-O" else "O-O-O"
+        }
+        val enPassant = piece.type == PieceType.PAWN && move.to == state.enPassantSquare && state.board[move.to] == null
+        val capture = state.board[move.to] != null || enPassant
+        val peers = if (piece.type == PieceType.PAWN) emptyList() else legalMoves(state).filter {
+            it != move && it.to == move.to && state.board[it.from] == piece
+        }
+        val disambiguation = if (peers.isEmpty()) "" else {
+            val sameFile = peers.any { fileOf(it.from) == fileOf(move.from) }
+            val sameRank = peers.any { rankOf(it.from) == rankOf(move.from) }
+            when {
+                !sameFile -> ('a'.code + fileOf(move.from)).toChar().toString()
+                !sameRank -> (rankOf(move.from) + 1).toString()
+                else -> squareName(move.from)
+            }
+        }
+        val prefix = if (piece.type == PieceType.PAWN) {
+            if (capture) ('a'.code + fileOf(move.from)).toChar().toString() else ""
+        } else piece.type.symbol.toString() + disambiguation
+        return prefix + (if (capture) "x" else "") + squareName(move.to) +
+            (move.promotion?.let { "=${it.symbol}" } ?: "")
     }
 
     private fun hasInsufficientMaterial(state: GameState): Boolean {
@@ -316,6 +363,9 @@ object ChessRules {
             return false
         }
         if (nonKings.size == 1) return true
+        if (nonKings.size == 2 && nonKings.all { it.second.type == PieceType.KNIGHT } &&
+            nonKings.map { it.second.color }.distinct().size == 1
+        ) return true
         if (nonKings.all { it.second.type == PieceType.BISHOP }) {
             return nonKings.map { (index, _) -> (fileOf(index) + rankOf(index)) % 2 }.distinct().size == 1
         }

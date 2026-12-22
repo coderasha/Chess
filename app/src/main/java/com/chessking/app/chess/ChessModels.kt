@@ -29,9 +29,12 @@ enum class GameEnd {
     CHECKMATE,
     STALEMATE,
     TIMEOUT,
+    TIMEOUT_DRAW,
     RESIGNATION,
     FIFTY_MOVE_RULE,
     THREEFOLD_REPETITION,
+    SEVENTY_FIVE_MOVE_RULE,
+    FIVEFOLD_REPETITION,
     INSUFFICIENT_MATERIAL,
 }
 
@@ -52,6 +55,7 @@ data class GameState(
     val fullmoveNumber: Int = 1,
     val positionHistory: List<String> = emptyList(),
     val moveHistory: List<Move> = emptyList(),
+    val sanHistory: List<String> = emptyList(),
 ) {
     companion object {
         fun initial(): GameState {
@@ -71,7 +75,9 @@ data class GameState(
         }
     }
 
-    fun positionKey(): String = buildString {
+    fun positionKey(): String {
+        val state = this
+        return buildString {
         board.forEach { piece ->
             append(
                 when {
@@ -86,7 +92,15 @@ data class GameState(
         append(if (whiteCastleQueen) 'Q' else '-')
         append(if (blackCastleKing) 'k' else '-')
         append(if (blackCastleQueen) 'q' else '-')
-        append(enPassantSquare ?: -1)
+        // An en-passant target distinguishes a position only when a legal
+        // en-passant capture is actually available (FIDE Article 9.2.2).
+        val effectiveEnPassant = enPassantSquare?.takeIf { target ->
+            ChessRules.legalMoves(state).any { move ->
+                move.to == target && board[move.from]?.type == PieceType.PAWN
+            }
+        }
+        append(effectiveEnPassant ?: -1)
+        }
     }
 }
 
